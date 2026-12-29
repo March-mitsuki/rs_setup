@@ -1,113 +1,130 @@
 //! Packs files into installers. Runs on the developer's machine or in CI,
 //! never on the user's.
 //!
-//! So far only [`scan`] exists. Still to come: compressing the payload,
-//! attaching it to `setup.exe`, building the macOS installer app and `.dmg`,
-//! and calling the project's own signing step in between.
+//! [`windows_setup`] makes a single `setup.exe` and [`macos_dmg`] a `.dmg`. Both
+//! start from a program of your own that uses `rs_setup`, and call a function of
+//! your own whenever something has to be signed.
 
-use std::collections::HashSet;
-use std::fs::{self, File};
-use std::io::{self, Read};
-use std::path::Path;
+#[cfg(target_os = "macos")]
+mod macos;
+mod pack;
+mod scan;
+mod windows;
 
-use rs_setup_core::{Entry, EntryKind, Manifest, RelPath};
+use std::path::{Path, PathBuf};
+use std::{fs, io};
+
 use semver::Version;
-use sha2::{Digest, Sha256};
 use walkdir::WalkDir;
 
-/// Lists everything in `root`, which becomes the install directory. On macOS
-/// that is the `.app` itself.
-pub fn scan(root: &Path, app_id: impl Into<String>, version: Version) -> io::Result<Manifest> {
-    let mut entries = Vec::new();
-    for item in WalkDir::new(root).min_depth(1).sort_by_file_name() {
-        let item = item?;
-        let path = item.path().strip_prefix(root).map_err(io::Error::other)?;
-        entries.push(Entry {
-            path: portable(path)?,
-            kind: kind(item.path(), path)?,
-        });
-    }
-    // Most Windows and macOS disks would take these for the same file.
-    let mut names = HashSet::new();
-    for entry in &entries {
-        if !names.insert(entry.path.as_str().to_lowercase()) {
-            let path = Path::new(entry.path.as_str());
-            return Err(invalid(path, "differs from another path only in case"));
-        }
-    }
-    Ok(Manifest {
-        app_id: app_id.into(),
-        version,
-        entries,
-        uninstaller: None,
-        uninstall_only: false,
+#[cfg(target_os = "macos")]
+pub use macos::{MacosInstaller, macos_dmg};
+pub use pack::{attach, write_pack};
+pub use scan::scan;
+pub use windows::windows_setup;
+
+/// What goes into an installer.
+#[derive(Clone, Debug)]
+pub struct Bundle {
+    /// The same as in the installer's `Definition`.
+    pub app_id: String,
+    pub version: Version,
+    /// The program that uses `rs_setup`, built in release mode. It must not be
+    /// signed yet.
+    pub installer: PathBuf,
+    /// The app: a directory whose contents become the install directory, or an
+    /// `.app` on macOS.
+    pub app: PathBuf,
+    /// For zstd, from 1 to 19. Higher is smaller but slower.
+    pub level: i32,
+    /// Where to write the result. It replaces what is there.
+    pub output: PathBuf,
+}
+
+/// What a signing function is asked to sign, in this order.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum Artifact {
+    /// A copy of the app, before it is packed. On Windows this is a directory
+    /// and the function picks the files, on macOS it is the `.app`.
+    App,
+    /// Windows only: the uninstaller, before it is packed.
+    Uninstaller,
+    /// The `setup.exe`, or the `.app` in the macOS `.dmg`.
+    Installer,
+    /// macOS only. Notarize this one: it covers everything inside.
+    Dmg,
+}
+
+/// Signs what is at the path, in place.
+pub type Sign<'a> = &'a mut dyn FnMut(Artifact, &Path) -> io::Result<()>;
+
+#[derive(Debug, thiserror::Error)]
+#[non_exhaustive]
+pub enum Error {
+    #[error("{}: {source}", path.display())]
+    Io { path: PathBuf, source: io::Error },
+    #[error("signing {} failed: {source}", path.display())]
+    Sign { path: PathBuf, source: io::Error },
+    /// Signatures cover the whole file, so the payload has to be there first.
+    #[error("{} is already signed", .0.display())]
+    AlreadySigned(PathBuf),
+    #[error("{0} failed: {1}")]
+    Command(&'static str, String),
+}
+
+pub type Result<T, E = Error> = std::result::Result<T, E>;
+
+fn io_error(path: impl Into<PathBuf>) -> impl FnOnce(io::Error) -> Error {
+    let path = path.into();
+    move |source| Error::Io { path, source }
+}
+
+/// A temporary directory next to the output, so that the finished file can be
+/// moved into place.
+fn work_dir(output: &Path) -> Result<tempfile::TempDir> {
+    let parent = output.parent().filter(|dir| *dir != Path::new(""));
+    let parent = parent.unwrap_or(Path::new("."));
+    fs::create_dir_all(parent).map_err(io_error(parent))?;
+    let dir = tempfile::Builder::new()
+        .prefix(".rs_setup_")
+        .tempdir_in(parent);
+    dir.map_err(io_error(parent))
+}
+
+fn sign(sign: Sign<'_>, artifact: Artifact, path: &Path) -> Result<()> {
+    sign(artifact, path).map_err(|source| Error::Sign {
+        path: path.into(),
+        source,
     })
 }
 
-fn portable(path: &Path) -> io::Result<RelPath> {
-    let parts: Option<Vec<_>> = path.iter().map(|part| part.to_str()).collect();
-    let parts = parts.ok_or_else(|| invalid(path, "is not valid Unicode"))?;
-    RelPath::new(parts.join("/")).map_err(|_| invalid(path, "has a name Windows cannot use"))
-}
-
-fn kind(full: &Path, path: &Path) -> io::Result<EntryKind> {
-    let metadata = fs::symlink_metadata(full)?;
-    if metadata.is_dir() {
-        return Ok(EntryKind::Dir);
+/// Keeps symlinks and permissions.
+fn copy_dir(from: &Path, to: &Path) -> Result<()> {
+    for item in WalkDir::new(from) {
+        let item = item.map_err(|e| io_error(from)(e.into()))?;
+        let relative = item.path().strip_prefix(from).unwrap_or(item.path());
+        let target = to.join(relative);
+        let kind = item.file_type();
+        let copied = if kind.is_dir() {
+            fs::create_dir(&target)
+        } else if kind.is_symlink() {
+            copy_symlink(item.path(), &target)
+        } else {
+            fs::copy(item.path(), &target).map(drop)
+        };
+        copied.map_err(io_error(item.path()))?;
     }
-    if metadata.is_symlink() {
-        let target = fs::read_link(full)?.into_os_string().into_string();
-        let target = target.map_err(|_| invalid(path, "links to a non-Unicode path"))?;
-        if !portable(path)?.contains_link(&target) {
-            return Err(invalid(path, "links to something outside the payload"));
-        }
-        return Ok(EntryKind::Symlink { target });
-    }
-    if !metadata.is_file() {
-        return Err(invalid(path, "is not a file, directory or symlink"));
-    }
-    let (size, sha256) = hash(File::open(full)?)?;
-    Ok(EntryKind::File {
-        size,
-        sha256,
-        executable: is_executable(&metadata),
-    })
-}
-
-fn hash(mut file: impl Read) -> io::Result<(u64, String)> {
-    let mut hasher = Sha256::new();
-    let mut buffer = vec![0; 64 * 1024];
-    let mut size = 0;
-    loop {
-        let read = file.read(&mut buffer)?;
-        if read == 0 {
-            break;
-        }
-        hasher.update(&buffer[..read]);
-        size += read as u64;
-    }
-    let hex = hasher
-        .finalize()
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect();
-    Ok((size, hex))
+    Ok(())
 }
 
 #[cfg(unix)]
-fn is_executable(metadata: &fs::Metadata) -> bool {
-    use std::os::unix::fs::PermissionsExt;
-    metadata.permissions().mode() & 0o111 != 0
+fn copy_symlink(from: &Path, to: &Path) -> io::Result<()> {
+    std::os::unix::fs::symlink(fs::read_link(from)?, to)
 }
 
 #[cfg(not(unix))]
-fn is_executable(_: &fs::Metadata) -> bool {
-    false
-}
-
-fn invalid(path: &Path, problem: &str) -> io::Error {
-    io::Error::new(
-        io::ErrorKind::InvalidData,
-        format!("{} {problem}", path.display()),
-    )
+fn copy_symlink(_: &Path, _: &Path) -> io::Result<()> {
+    // Installing would need permissions that users do not have.
+    Err(io::ErrorKind::Unsupported.into())
 }

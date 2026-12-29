@@ -26,7 +26,7 @@ jobs:
   windows:
     name: Windows
     runs-on: windows-latest
-    timeout-minutes: 30
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v7
       - name: Install Rust
@@ -48,5 +48,6 @@ jobs:
       # CI is an administrator, so nobody has to answer a prompt.
       - name: Test running elevated
         run: cargo test --locked -p rs_setup_core --test windows -- --ignored
-      # Once the engine can install: run the demo unattended here, then check the
-      # files, registry and shortcuts after installing, upgrading and uninstalling.
+      # The only step that uses the real registry and directories.
+      - name: Install, upgrade and uninstall the packaged demo
+        run: cargo test --locked -p demo --test packaged -- --ignored --nocapture

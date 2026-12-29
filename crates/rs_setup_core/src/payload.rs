@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use semver::Version;
 use serde::{Deserialize, Serialize};
 
-use crate::{Error, RelPath, Result};
+use crate::{Error, RelPath, Result, pack};
 
 /// Lists what a payload contains. Written by `rs_setup_bundle`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -91,9 +91,27 @@ impl Payload {
         }
     }
 
-    /// Opens the payload `rs_setup_bundle` attached to the running installer.
+    /// Opens the payload `rs_setup_bundle` gave to the running installer. If
+    /// there is none, such as during development, the error is
+    /// [`Error::NoPayload`].
     pub fn from_current_exe() -> Result<Self> {
-        Err(Error::NotImplemented("reading the attached payload"))
+        let exe = std::env::current_exe().map_err(Error::io("the running program"))?;
+        #[cfg(target_os = "macos")]
+        {
+            // <name>.app/Contents/MacOS/<exe>
+            let contents = exe.parent().and_then(|dir| dir.parent());
+            let path = contents.map(|dir| dir.join(pack::MACOS_PATH));
+            let path = path.filter(|path| path.exists()).ok_or(Error::NoPayload)?;
+            Self::open(&path)
+        }
+        #[cfg(not(target_os = "macos"))]
+        Self::open(&exe)
+    }
+
+    /// Opens a pack, or a program with one attached.
+    pub fn open(path: &std::path::Path) -> Result<Self> {
+        let (manifest, pack) = pack::Pack::open(path)?;
+        Ok(Self::new(manifest, pack))
     }
 }
 

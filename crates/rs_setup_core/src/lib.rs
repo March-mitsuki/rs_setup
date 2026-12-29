@@ -25,6 +25,7 @@ mod journal;
 mod locations;
 mod lock;
 pub mod os;
+pub mod pack;
 mod path;
 mod payload;
 mod plan;

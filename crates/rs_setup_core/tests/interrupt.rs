@@ -58,7 +58,7 @@ fn cancelling_at_any_point_restores_the_previous_state() {
             }
             match result {
                 Err(Error::Cancelled) => {
-                    assert_eq!(machine.snapshot(), before, "{run} at {n}");
+                    assert_same(&machine.snapshot(), &before, &format!("{run} at {n}"));
                     assert!(observer.events.contains(&Event::RollingBack));
                     cancelled += 1;
                 }
@@ -137,7 +137,7 @@ fn check(run: &str, machine: &Machine, before: &Snapshot, at: &str) {
     if now == *before {
         return;
     }
-    assert_eq!(machine.portable_snapshot(), finished(run), "{at}");
+    assert_same(&machine.portable_snapshot(), &finished(run), at);
 }
 
 /// The machine after an undisturbed run.

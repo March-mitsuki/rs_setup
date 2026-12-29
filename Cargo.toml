@@ -23,6 +23,7 @@ lexopt = "0.3"
 libc = "0.2"
 plist = "1"
 rfd = "0.18"
+ruzstd = "0.9"
 same-file = "1"
 semver = { version = "1", features = ["serde"] }
 serde = { version = "1", features = ["derive"] }
@@ -35,6 +36,16 @@ walkdir = "2"
 # The version eframe uses. windows-registry 0.6 is made for it.
 windows = "0.62"
 windows-registry = "0.6"
+zstd = "0.14"
+
+[profile.release]
+strip = true
+
+# Too slow to test with otherwise.
+[profile.dev.package]
+ruzstd.opt-level = 3
+sha2.opt-level = 3
+zstd-sys.opt-level = 3
 
 [workspace.lints.rust]
 unsafe_op_in_unsafe_fn = "deny"

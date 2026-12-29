@@ -25,6 +25,8 @@ pub enum Error {
     InvalidInstallDir(PathBuf),
     #[error("the payload is for {found}, but this installer is for {expected}")]
     WrongApp { expected: String, found: String },
+    #[error("no payload is attached to this program")]
+    NoPayload,
     #[error("the payload is damaged: {0}")]
     DamagedPayload(String),
     #[error("the user's home directory could not be found")]

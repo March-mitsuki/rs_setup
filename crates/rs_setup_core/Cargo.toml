@@ -9,6 +9,7 @@ repository.workspace = true
 [dependencies]
 directories.workspace = true
 lexopt.workspace = true
+ruzstd.workspace = true
 same-file.workspace = true
 semver.workspace = true
 serde.workspace = true

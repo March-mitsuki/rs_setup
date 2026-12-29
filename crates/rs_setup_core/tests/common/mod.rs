@@ -168,7 +168,7 @@ impl Machine {
     }
 
     pub fn install_dir(&self) -> PathBuf {
-        self.root.join("apps/deep/Demo")
+        self.root.join("apps").join("deep").join("Demo")
     }
 
     pub fn definition(&self) -> Definition {
@@ -230,6 +230,9 @@ impl Machine {
         let mut snapshot = self.snapshot();
         let mut replace = vec![(self.root.to_str().unwrap().to_string(), "ROOT")];
         replace.push((replace[0].0.replace('\\', "\\\\"), "ROOT"));
+        // Registry keys only have the last part.
+        let name = self.root.file_name().unwrap().to_str().unwrap();
+        replace.push((name.into(), "ROOT"));
         if let Some(receipt) = snapshot.get_mut(&format!("state/{ID}/receipt.json")) {
             let mut json: Value = serde_json::from_str(receipt).unwrap();
             replace.push((json["run"].as_str().unwrap().into(), "RUN"));
@@ -305,6 +308,20 @@ pub fn v2_files() -> Files {
 }
 
 pub type Snapshot = BTreeMap<String, String>;
+
+/// Shows only what differs.
+#[track_caller]
+pub fn assert_same(left: &Snapshot, right: &Snapshot, at: &str) {
+    let missing = |a: &Snapshot, b: &Snapshot| -> Snapshot {
+        let differs = |(path, contents): &(&String, &String)| b.get(*path) != Some(*contents);
+        let entries = a.iter().filter(differs);
+        entries
+            .map(|(path, contents)| (path.clone(), contents.clone()))
+            .collect()
+    };
+    let (left, right) = (missing(left, right), missing(right, left));
+    assert!(left == right, "{at}\nleft: {left:#?}\nright: {right:#?}");
+}
 
 pub fn snapshot_of(dir: &Path) -> Snapshot {
     let mut snapshot = Snapshot::new();
