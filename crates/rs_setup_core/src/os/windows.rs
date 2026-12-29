@@ -147,7 +147,8 @@ pub fn run_elevated<S: AsRef<OsStr>>(
     Ok(ExitStatus::from_raw(code))
 }
 
-/// Quotes arguments the way programs split them again.
+/// Quotes arguments the way programs split them again. Like the standard
+/// library, leaves alone what needs no quotes: `cmd` does not understand `"/c"`.
 fn command_line<S: AsRef<OsStr>>(args: impl IntoIterator<Item = S>) -> OsString {
     let [quote, backslash] = [u16::from(b'"'), u16::from(b'\\')];
     let mut line = Vec::new();
@@ -155,9 +156,13 @@ fn command_line<S: AsRef<OsStr>>(args: impl IntoIterator<Item = S>) -> OsString 
         if !line.is_empty() {
             line.push(u16::from(b' '));
         }
-        line.push(quote);
+        let arg = arg.as_ref();
+        let quoted = arg.is_empty() || arg.encode_wide().any(|unit| unit == 0x20 || unit == 0x09);
+        if quoted {
+            line.push(quote);
+        }
         let mut backslashes = 0;
-        for unit in arg.as_ref().encode_wide() {
+        for unit in arg.encode_wide() {
             if unit == quote {
                 // Backslashes before a quote count double, and it needs one itself.
                 line.extend(std::iter::repeat_n(backslash, backslashes + 1));
@@ -169,8 +174,10 @@ fn command_line<S: AsRef<OsStr>>(args: impl IntoIterator<Item = S>) -> OsString 
             };
             line.push(unit);
         }
-        line.extend(std::iter::repeat_n(backslash, backslashes));
-        line.push(quote);
+        if quoted {
+            line.extend(std::iter::repeat_n(backslash, backslashes));
+            line.push(quote);
+        }
     }
     OsString::from_wide(&line)
 }
@@ -541,7 +548,8 @@ mod tests {
     fn arguments_survive_quoting() {
         let quoted = |args: &[&str]| command_line(args).into_string().unwrap();
         assert_eq!(quoted(&["a b", ""]), r#""a b" """#);
-        assert_eq!(quoted(&[r"C:\dir\"]), r#""C:\dir\\""#);
-        assert_eq!(quoted(&[r#"a\"b"#]), r#""a\\\"b""#);
+        assert_eq!(quoted(&["/c", r"C:\dir\"]), r"/c C:\dir\");
+        assert_eq!(quoted(&[r"C:\a b\"]), r#""C:\a b\\""#);
+        assert_eq!(quoted(&[r#"a\"b"#]), r#"a\\\"b"#);
     }
 }
