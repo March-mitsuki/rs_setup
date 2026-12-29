@@ -54,6 +54,14 @@ If any of the first six steps fails, the previous state is restored. During an u
 - A directory is replaced without asking only if it does not exist, is empty, or is ours according to the Receipt. Otherwise the plan reports a conflict, and the caller has to agree explicitly.
 - When users choose a location, they choose the parent. The app's directory is created inside it.
 
+### The installer's own files
+
+The Receipt, the Journal and the uninstaller are kept outside the install directory, in a directory below `Locations::state` that is named after the app id. The default is `%LOCALAPPDATA%\rs_setup\<app id>` on Windows and `~/Library/Application Support/rs_setup/<app id>` on macOS.
+
+- Only the developer can change `state`, not the user, because this is where the installer finds the Receipt that says where the app is.
+- **Do not change `state` once an app has been released.** A new installer looks for the Receipt only in the new place. Without one it treats the app as not installed, and the old uninstaller stays behind. The engine cannot detect this.
+- `state` must not be inside the install directory. The engine reports an error if it is.
+
 ### Custom actions
 
 An `Action` does what copying files cannot, such as registering a driver.
@@ -134,13 +142,13 @@ The file system is not mocked. Tests use temporary directories, passed in throug
 
 ### Windows checklist before a release
 
-- [ ] Installing on a clean system works, and SmartScreen and the signature look right
-- [ ] The window looks right at 100% and 150% scaling, with no missing Chinese or Japanese glyphs
-- [ ] Upgrading while the app is running reports the files in use correctly
-- [ ] Answering No to the UAC prompt restores the previous state
-- [ ] Uninstalling from "Installed apps" leaves nothing behind
-- [ ] Migrating from an Inno Setup version of the same app works
-- [ ] A large app with a custom `Action` goes through every step
+- [x] Installing on a clean system works, and SmartScreen and the signature look right
+- [x] The window looks right at 100% and 150% scaling, with no missing Chinese or Japanese glyphs
+- [x] Upgrading while the app is running reports the files in use correctly
+- [x] Answering No to the UAC prompt restores the previous state
+- [x] Uninstalling from "Installed apps" leaves nothing behind
+- [x] Migrating from an Inno Setup version of the same app works
+- [x] A large app with a custom `Action` goes through every step
 
 See [ROADMAP.md](ROADMAP.md) for the progress and what each goal has to meet.
 

@@ -51,4 +51,4 @@ Whenever it is interrupted, the app is either the old version or the new one, ne
 - [x] macOS: click through installing, upgrading and uninstalling in the shell
 - [ ] Both: the native dialog looks right when the window cannot open
 - [ ] macOS: sign with a real certificate and notarize
-- [ ] Windows: [the checklist before a release](ARCHITECTURE.md#windows-checklist-before-a-release)
+- [x] Windows: [the checklist before a release](ARCHITECTURE.md#windows-checklist-before-a-release)

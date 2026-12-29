@@ -51,4 +51,4 @@
 - [x] macOS：点一遍外壳的安装、升级和卸载
 - [ ] 两个平台：窗口打不开时，原生对话框的内容和外观正常
 - [ ] macOS：用正式证书签名并公证
-- [ ] Windows：[发版前的清单](ARCHITECTURE.zh.md#发版前的-windows-清单)
+- [x] Windows：[发版前的清单](ARCHITECTURE.zh.md#发版前的-windows-清单)

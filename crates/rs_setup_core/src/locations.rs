@@ -9,7 +9,11 @@ use crate::{Error, Result};
 pub struct Locations {
     /// The directory apps are installed into.
     pub apps: PathBuf,
-    /// Where receipts, journals and uninstallers are kept.
+    /// Where receipts, journals and uninstallers are kept, in a directory per
+    /// app. Must not be inside the install directory.
+    ///
+    /// Do not change this once an app has been released: a new installer would
+    /// not find the old receipt, and would treat the app as not installed.
     pub state: PathBuf,
     /// Without it there are no shortcuts, URL schemes and no entry in
     /// "Installed apps".

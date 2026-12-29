@@ -54,6 +54,14 @@ Definition + Payload → detect → plan → execute → Receipt
 - 目录不存在、为空，或 Receipt 证明是我们装的，才会直接替换。否则 plan 会报告冲突，只有调用方明确同意才继续。
 - 让用户选择位置时，选的是上级目录，应用目录建在它里面。
 
+### 安装器自己的文件
+
+Receipt、Journal 和卸载程序不在安装目录里，而在 `Locations::state` 下以应用 id 命名的目录中。Windows 上默认是 `%LOCALAPPDATA%\rs_setup\<应用 id>`，macOS 上是 `~/Library/Application Support/rs_setup/<应用 id>`。
+
+- 只有开发者能修改 `state`，用户不能，因为安装器要先在这里找到 Receipt，才知道应用装在哪里。
+- **应用发布后不要再改 `state`。** 新版安装器只在新位置找 Receipt，找不到就当作没装过，旧的卸载程序也会留在原处。引擎发现不了这种情况。
+- `state` 不能放在安装目录里，否则引擎会报错。
+
 ### 自定义 Action
 
 `Action` 用来做复制文件以外的事，例如注册驱动。
@@ -134,13 +142,13 @@ cargo test -p demo --test packaged -- --ignored
 
 ### 发版前的 Windows 清单
 
-- [ ] 干净系统上安装，SmartScreen 和签名显示正常
-- [ ] 界面在 100% 和 150% 缩放下正常，中日文没有缺字
-- [ ] 应用运行时升级，占用提示正确
-- [ ] UAC 弹窗点“否”时，能恢复原状
-- [ ] 从“已安装的应用”卸载，没有残留
-- [ ] 从同一应用的 Inno Setup 版本迁移
-- [ ] 用一个体积大、带自定义 `Action` 的应用走一遍
+- [x] 干净系统上安装，SmartScreen 和签名显示正常
+- [x] 界面在 100% 和 150% 缩放下正常，中日文没有缺字
+- [x] 应用运行时升级，占用提示正确
+- [x] UAC 弹窗点“否”时，能恢复原状
+- [x] 从“已安装的应用”卸载，没有残留
+- [x] 从同一应用的 Inno Setup 版本迁移
+- [x] 用一个体积大、带自定义 `Action` 的应用走一遍
 
 进度和各阶段的验收标准见 [ROADMAP.zh.md](ROADMAP.zh.md)。
 
