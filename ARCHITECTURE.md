@@ -38,12 +38,14 @@ The rule is the same on every platform. On macOS the install directory is the `.
 The order is:
 
 1. Unpack the new version into a staging directory next to the install directory, and check the hashes.
-2. Move the old directory aside and the new one into its place.
-3. Apply each `Action` in turn.
-4. Write the Receipt. The installation has now succeeded and is no longer rolled back.
-5. Revert the `Action`s the new version no longer uses, and delete the old directory. If it cannot be deleted, leave it for the next run.
+2. Wait until no program runs from the install directory. If that takes too long, ask the `Observer`.
+3. Replace the old directory with the new one.
+4. Write shortcuts and registry entries, and record what was there before.
+5. Apply each `Action` in turn.
+6. Write the Receipt. The installation has now succeeded and is no longer rolled back.
+7. Revert the `Action`s the new version no longer uses, and delete the old directory. If it cannot be deleted, leave it for the next run.
 
-If any of the first four steps fails, the previous state is restored. During an upgrade both versions are on the disk.
+If any of the first six steps fails, the previous state is restored. During an upgrade both versions are on the disk.
 
 ### The install directory
 
@@ -63,6 +65,7 @@ An `Action` does what copying files cannot, such as registering a driver.
 
 ### Other rules
 
+- If another program has taken over a URL scheme since, uninstalling leaves it alone.
 - The engine opens no windows and asks no questions. When the directory is in use it asks the `Observer`, which decides to retry or abort.
 - The engine blocks. The caller chooses the thread.
 - Only one installer can run at a time for the same app.
@@ -79,8 +82,10 @@ An `Action` does what copying files cannot, such as registering a driver.
 | Payload | Attached to the end of the exe | `Contents/Resources` |
 | Signing order | Sign the uninstaller and put it in the payload, attach the payload, then sign the whole | Sign and notarize the inner app, pack it, then sign and notarize the outer one |
 
-- On Windows the uninstaller is kept outside the install directory, with the Receipt. When run, it first copies itself to the temporary directory and deletes the rest from there, because a running program cannot delete itself. That copy may stay behind.
+- On Windows the uninstaller is kept outside the install directory, with the Receipt. It is the same installer with a payload that has no files. A running program cannot delete itself but can move itself, so when uninstalling it moves to the temporary directory, where it stays behind.
+- On Windows an installer should embed a manifest that asks for `asInvoker` and Common-Controls 6, as [the demo's build.rs](examples/demo/build.rs) does. Without it, a program with `setup` in its name may demand elevation.
 - macOS has no place to uninstall from. Users drag the `.app` to the Trash, or run the installer with `--uninstall`.
+- macOS may ask the user whether the installer may change other apps (App Management).
 - Signing is done by a function of the project's own. The bundler only calls it at the right moments.
 - The payload is streamed. It is not embedded with `include_bytes!`.
 - Symlinks and executable bits must be kept, or macOS frameworks break.
@@ -104,7 +109,7 @@ On Linux, `rs_setup_bundle` will later produce a `.deb` and leave the files to d
 
 | Where | When | What |
 |---|---|---|
-| macOS, locally | Before pushing | All tests, and how the shell looks |
+| macOS, locally | Before pushing | All tests, the full run of the packaged demo, and how the shell looks |
 | Windows on GitHub Actions | Pull requests and pushes to `main` | All tests. Also an install, upgrade and uninstall of the packaged demo, with the real registry and directories |
 | A real x64 Windows PC | Before a release, by hand | The checklist below |
 
@@ -113,10 +118,19 @@ Wine and Windows virtual machines are not used. CI does not run macOS, so the te
 On macOS, this checks that the Windows code compiles:
 
 ```sh
-cargo check --workspace --all-features --target x86_64-pc-windows-gnu
+CC_x86_64_pc_windows_gnu=true AR_x86_64_pc_windows_gnu=true \
+  cargo clippy --workspace --all-targets --all-features --target x86_64-pc-windows-gnu
 ```
 
-The file system is not mocked. Tests use temporary directories, passed in through `Locations`. The engine must allow a failure to be injected at every step, to verify rolling back. Only the full run in CI touches the real registry and directories, and it is off by default.
+The two variables skip zstd's C code, which checking the Rust code does not need.
+
+The full run of the packaged demo is off by default and has to be started on its own. On macOS it only writes to a temporary directory. On Windows it uses the real registry and directories:
+
+```sh
+cargo test -p demo --test packaged -- --ignored
+```
+
+The file system is not mocked. Tests use temporary directories, passed in through `Locations`. They make the engine fail at every step, and also kill it at every step, to verify rolling back and recovering. On Windows they keep their registry entries under a temporary key, which they delete afterwards.
 
 ### Windows checklist before a release
 
@@ -133,4 +147,3 @@ See [ROADMAP.md](ROADMAP.md) for the progress and what each goal has to meet.
 ## To be verified
 
 - Whether the window opens in virtual machines, over remote desktop and on old graphics cards. If it cannot, fall back to native dialogs.
-- Windows may demand elevation because a file name contains `setup` (error 740), which would affect `cargo test`. If so, embed an `asInvoker` manifest in the executables.

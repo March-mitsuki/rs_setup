@@ -4,7 +4,7 @@
 
 Build native installers in Rust: a transactional install engine with an optional ready-made shell.
 
-> **Early development.** The structure is in place, but nothing can be installed yet.
+> **Early development.** Installing, upgrading, uninstalling and packaging work on Windows and macOS, but the API will still change and no released app has used it yet.
 > See [ARCHITECTURE.md](ARCHITECTURE.md) for the design and [ROADMAP.md](ROADMAP.md) for what works so far.
 
 - **Your own UI, or none**: call `detect`, `plan` and `execute` yourself.
@@ -20,7 +20,13 @@ Windows and macOS come first. Debian and Ubuntu are planned.
 cargo run -p demo
 ```
 
-The demo only writes inside `examples/demo/sandbox`.
+Run like this, the demo only writes inside `examples/demo/sandbox`.
+
+To package it as a real installer, which ends up in `target/package`:
+
+```sh
+cargo run -p demo --bin package
+```
 
 ## Test
 

@@ -186,7 +186,9 @@ mod platform {
             // Only this copy, not one the user may have installed.
             let mut open = Command::new("open");
             open.env("HOME", self.work.join("home"));
-            open.arg("-a").arg(self.app()).arg("rs-setup-demo://open/hello");
+            open.arg("-a")
+                .arg(self.app())
+                .arg("rs-setup-demo://open/hello");
             assert!(open.status().unwrap().success());
             self.wait_for_start("");
             self.close_app();

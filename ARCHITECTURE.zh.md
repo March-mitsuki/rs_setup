@@ -38,12 +38,14 @@ Definition + Payload → detect → plan → execute → Receipt
 执行顺序：
 
 1. 把新版解压到安装目录旁边的暂存目录，校验哈希。
-2. 把旧目录移开，把新目录移到原位。
-3. 依次执行各个 `Action`。
-4. 写入 Receipt。到这里安装就算成功，之后不再回滚。
-5. 撤销新版不再使用的 `Action`，删除旧目录。删不掉就留到下次清理。
+2. 等到没有程序从安装目录运行。等不到就询问 `Observer`。
+3. 用新目录换掉旧目录。
+4. 写入快捷方式和注册表，记下原来的值。
+5. 依次执行各个 `Action`。
+6. 写入 Receipt。到这里安装就算成功，之后不再回滚。
+7. 撤销新版不再使用的 `Action`，删除旧目录。删不掉就留到下次清理。
 
-前四步中任何一步失败，都会恢复到执行前的状态。升级期间磁盘上同时有新旧两份。
+前六步中任何一步失败，都会恢复到执行前的状态。升级期间磁盘上同时有新旧两份。
 
 ### 安装目录
 
@@ -63,6 +65,7 @@ Definition + Payload → detect → plan → execute → Receipt
 
 ### 其他规则
 
+- URL scheme 如果后来被别的程序接管，卸载时不会动它。
 - 引擎不弹窗、不提问。目录被占用时询问 `Observer`，由它决定重试或中止。
 - 引擎是阻塞的，线程由调用方决定。
 - 同一个应用同时只能有一个安装器在运行。
@@ -79,8 +82,10 @@ Definition + Payload → detect → plan → execute → Receipt
 | payload | 附在 exe 末尾 | `Contents/Resources` |
 | 签名顺序 | 先签卸载程序并放进 payload，附加 payload 后再签整体 | 先签名并公证内层 app，再打包、签名并公证外层 |
 
-- Windows 的卸载程序放在安装目录之外，和 Receipt 在一起。它运行时先把自己复制到临时目录，再从那里删除其余文件，因为正在运行的程序删不掉自己。临时目录里的那一份可能会留下。
+- Windows 的卸载程序放在安装目录之外，和 Receipt 在一起。它就是同一个安装器，只是 payload 里没有文件。正在运行的程序删不掉自己，但可以移动自己，所以卸载时它把自己移到临时目录，那一份会留下。
+- Windows 的安装器应该嵌入 manifest，声明 `asInvoker` 和 Common-Controls 6，写法见 [demo 的 build.rs](examples/demo/build.rs)。文件名含 `setup` 的程序没有它可能会要求提权。
 - macOS 没有卸载入口。用户把 `.app` 拖进废纸篓，或者用 `--uninstall` 运行安装器。
+- macOS 可能会询问用户是否允许安装器修改其他应用（App Management）。
 - 签名由项目自己的函数完成，bundle 只负责在正确的时机调用它。
 - payload 流式读取，不用 `include_bytes!`。
 - 必须保留符号链接和可执行位，否则 macOS 的 framework 会损坏。
@@ -104,7 +109,7 @@ Linux 以后由 `rs_setup_bundle` 生成 `.deb`，文件交给 dpkg 管理。
 
 | 在哪里 | 什么时候 | 测什么 |
 |---|---|---|
-| 本地 macOS | push 之前 | 全部测试，以及外壳的界面 |
+| 本地 macOS | push 之前 | 全部测试、打包好的 demo 的完整流程，以及外壳的界面 |
 | GitHub Actions Windows | PR 和 `main` 的 push | 全部测试。另外用打包好的 demo 在真实的注册表和目录上走完安装、升级和卸载 |
 | x64 Windows 真机 | 发版前，手动 | 见下面的清单 |
 
@@ -113,10 +118,19 @@ Linux 以后由 `rs_setup_bundle` 生成 `.deb`，文件交给 dpkg 管理。
 在 macOS 上可以先检查 Windows 代码能否编译：
 
 ```sh
-cargo check --workspace --all-features --target x86_64-pc-windows-gnu
+CC_x86_64_pc_windows_gnu=true AR_x86_64_pc_windows_gnu=true \
+  cargo clippy --workspace --all-targets --all-features --target x86_64-pc-windows-gnu
 ```
 
-文件系统不做 mock，测试用临时目录，通过 `Locations` 指定。引擎要能在每一步注入失败，以验证回滚。只有 CI 上的完整流程会碰真实的注册表和目录，它默认不运行。
+两个变量用来跳过 zstd 的 C 代码，检查 Rust 代码不需要它。
+
+打包好的 demo 的完整流程默认不运行，要单独启动。它在 macOS 上只写临时目录，在 Windows 上会用到真实的注册表和目录：
+
+```sh
+cargo test -p demo --test packaged -- --ignored
+```
+
+文件系统不做 mock，测试用临时目录，通过 `Locations` 指定。测试会在每一步让引擎失败，也会在每一步强杀它，以验证回滚和恢复。Windows 上的测试把注册表项写在一个临时的键下面，用完就删。
 
 ### 发版前的 Windows 清单
 
@@ -133,4 +147,3 @@ cargo check --workspace --all-features --target x86_64-pc-windows-gnu
 ## 待验证
 
 - 虚拟机、远程桌面和旧显卡上能否打开窗口。打不开时要退到原生对话框。
-- Windows 可能因为文件名含 `setup` 而要求提权（错误 740），影响 `cargo test`。需要时给可执行文件嵌入 `asInvoker` manifest。

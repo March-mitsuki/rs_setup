@@ -4,7 +4,7 @@
 
 用 Rust 制作原生安装器：一个事务式安装引擎，加一个可选的现成外壳（shell）。
 
-> **早期开发中。** 整体结构已经就位，但还不能真正安装任何东西。
+> **早期开发中。** 安装、升级、卸载和打包在 Windows 和 macOS 上都能用，但 API 还会变，也还没有在正式发布的应用上用过。
 > 设计见 [ARCHITECTURE.zh.md](ARCHITECTURE.zh.md)，目前的进度见 [ROADMAP.zh.md](ROADMAP.zh.md)。
 
 - **自己做 UI，或者不要 UI**：直接调用 `detect`、`plan` 和 `execute`。
@@ -20,7 +20,13 @@
 cargo run -p demo
 ```
 
-demo 只会写入 `examples/demo/sandbox`。
+这样运行的 demo 只会写入 `examples/demo/sandbox`。
+
+把它打包成真正的安装器，产物在 `target/package`：
+
+```sh
+cargo run -p demo --bin package
+```
 
 ## 测试
 
