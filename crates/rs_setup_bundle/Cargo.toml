@@ -1,0 +1,19 @@
+[package]
+name = "rs_setup_bundle"
+description = "Packs files into rs_setup installers at build time."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+rs_setup_core.workspace = true
+semver.workspace = true
+sha2.workspace = true
+walkdir.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true
