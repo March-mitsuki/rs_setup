@@ -24,6 +24,7 @@ pub struct MacosInstaller {
 }
 
 /// Makes a `.dmg` with an installer `.app` inside, which holds the app.
+/// Only available on macOS.
 pub fn macos_dmg(bundle: &Bundle, installer: &MacosInstaller, sign_with: Sign<'_>) -> Result<()> {
     let work = work_dir(&bundle.output)?;
     let name = bundle.app.file_name().unwrap_or("app".as_ref());

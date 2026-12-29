@@ -5,7 +5,8 @@
 //! start from a program of your own that uses `rs_setup`, and call a function of
 //! your own whenever something has to be signed.
 
-#[cfg(target_os = "macos")]
+// It only runs on macOS, but docs.rs should show it.
+#[cfg(any(target_os = "macos", docsrs))]
 mod macos;
 mod pack;
 mod scan;
@@ -17,7 +18,7 @@ use std::{fs, io};
 use semver::Version;
 use walkdir::WalkDir;
 
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", docsrs))]
 pub use macos::{MacosInstaller, macos_dmg};
 pub use pack::{attach, write_pack};
 pub use scan::scan;

@@ -347,6 +347,7 @@ fn leftovers_of_earlier_runs_are_swept() {
 }
 
 /// Something in the way, made in the way each system allows.
+#[cfg(any(windows, target_os = "macos"))]
 struct Obstacle {
     #[cfg(target_os = "macos")]
     dir: std::path::PathBuf,

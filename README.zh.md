@@ -14,7 +14,18 @@
 
 首先支持 Windows 和 macOS，之后计划支持 Debian 和 Ubuntu。
 
+## 使用
+
+```toml
+[dependencies]
+rs_setup = { version = "0.1", features = ["shell"] }
+```
+
+[demo](examples/demo) 展示了完整的用法：[它的安装器](examples/demo/src/main.rs)，以及用 `rs_setup_bundle` 编写的[打包程序](examples/demo/src/bin/package.rs)。
+
 ## 试一试
+
+克隆[这个仓库](https://github.com/March-mitsuki/rs_setup)后运行：
 
 ```sh
 cargo run -p demo

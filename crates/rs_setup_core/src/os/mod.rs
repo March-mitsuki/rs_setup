@@ -8,7 +8,7 @@ pub mod macos;
 pub mod windows;
 
 #[cfg(not(any(target_os = "macos", windows)))]
-mod other;
+pub(crate) mod other;
 
 #[cfg(target_os = "macos")]
 pub(crate) use macos as current;
