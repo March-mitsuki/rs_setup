@@ -18,9 +18,11 @@ directories = "6"
 eframe = "0.38"
 egui = "0.38"
 egui_component = "0.7"
+egui_kittest = "0.38"
 lexopt = "0.3"
 libc = "0.2"
 plist = "1"
+rfd = "0.18"
 same-file = "1"
 semver = { version = "1", features = ["serde"] }
 serde = { version = "1", features = ["derive"] }

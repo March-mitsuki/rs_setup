@@ -10,8 +10,15 @@ repository.workspace = true
 eframe.workspace = true
 egui.workspace = true
 egui_component.workspace = true
+rfd.workspace = true
 rs_setup_core.workspace = true
+semver.workspace = true
 sys-locale.workspace = true
+
+[dev-dependencies]
+egui_kittest.workspace = true
+rs_setup_bundle.workspace = true
+tempfile.workspace = true
 
 [lints]
 workspace = true

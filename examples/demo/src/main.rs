@@ -30,24 +30,28 @@ fn main() -> Result<(), Box<dyn Error>> {
         Locations::new(root.join("sandbox/apps"), root.join("sandbox/state")),
     )?;
 
-    if args.silent || args.uninstall {
+    if args.silent {
         setup.run(&args, &mut Silent)?;
         return Ok(());
     }
 
     Wizard::new(setup, Choices::default())
-        .options(args.options())
+        .args(args)
         .page(pages::welcome)
-        .page(custom_page)
+        .page(pages::location)
+        .page(options_page)
+        .page(pages::ready)
         .page(pages::progress)
         .page(pages::finish)
         .run()?;
     Ok(())
 }
 
-fn custom_page(ui: &mut egui::Ui, cx: &mut PageCx<'_, Choices>) {
-    ui.add(Checkbox::new(&mut cx.state.checked, "A page of your own"));
-    if !cx.state.checked {
-        cx.block_next();
-    }
+/// A page of its own, with a ready-made one inside.
+fn options_page(ui: &mut egui::Ui, cx: &mut PageCx<'_, Choices>) {
+    pages::shortcuts(ui, cx);
+    ui.add(Checkbox::new(
+        &mut cx.state.checked,
+        "An option of the demo's own",
+    ));
 }

@@ -94,6 +94,22 @@ impl Setup {
         &self.definition.windows.shortcuts
     }
 
+    /// Whether installing with these options creates the shortcut.
+    #[cfg(windows)]
+    pub fn wants_shortcut(
+        &self,
+        options: &Options,
+        shortcut: crate::os::windows::Shortcut,
+    ) -> bool {
+        match &options.shortcuts {
+            Some(wanted) => wanted.contains(&shortcut),
+            None => {
+                let previous = self.receipt().ok().flatten();
+                previous.is_none_or(|p| !p.declined_shortcuts.contains(&shortcut))
+            }
+        }
+    }
+
     pub fn name(&self) -> &str {
         &self.definition.name
     }
