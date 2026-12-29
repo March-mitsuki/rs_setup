@@ -15,26 +15,27 @@ fn install(setup: &Setup) -> Receipt {
 
 #[test]
 fn installs_exactly_what_the_manifest_lists() {
-    let root = tempfile::tempdir().unwrap();
-    let machine = Machine::new(root.path());
+    let machine = Machine::new();
     let setup = machine.v1();
     assert_eq!(setup.detect().unwrap(), Detected::NotInstalled);
 
     let plan = setup.plan(&Options::default()).unwrap();
     assert_eq!(plan.kind, PlanKind::Install);
-    assert!(!root.path().join("apps").exists(), "a plan changes nothing");
+    assert!(
+        !machine.root.join("apps").exists(),
+        "a plan changes nothing"
+    );
     let receipt = plan.execute(&mut Silent).unwrap();
 
     assert_eq!(snapshot_of(&machine.install_dir()), expected(&v1_files()));
     assert_eq!(setup.detect().unwrap(), Detected::Same(receipt));
-    let siblings = fs::read_dir(root.path().join("apps/deep")).unwrap();
+    let siblings = fs::read_dir(machine.root.join("apps/deep")).unwrap();
     assert_eq!(siblings.count(), 1, "nothing is left next to the app");
 }
 
 #[test]
 fn upgrading_replaces_everything() {
-    let root = tempfile::tempdir().unwrap();
-    let machine = Machine::new(root.path());
+    let machine = Machine::new();
     install(&machine.v1());
     fs::write(machine.install_dir().join("lib/extra.txt"), "stray").unwrap();
 
@@ -45,18 +46,24 @@ fn upgrading_replaces_everything() {
     let receipt = plan.execute(&mut Silent).unwrap();
 
     assert_eq!(snapshot_of(&machine.install_dir()), expected(&v2_files()));
-    let registry = snapshot_of(&root.path().join("registry"));
+    let registry = snapshot_of(&machine.root.join("registry"));
     let pairs = [("added", "2"), ("kept", "2")];
     assert_eq!(registry, pairs.map(|(k, v)| (k.into(), v.into())).into());
     assert!(receipt.retired.is_empty());
+
+    let state = snapshot_of(&machine.root.join("state").join(ID));
+    let uninstallers = state
+        .iter()
+        .filter(|(name, _)| name.starts_with("uninstall_"));
+    let contents: Vec<_> = uninstallers.map(|(_, contents)| contents).collect();
+    assert_eq!(contents, ["uninstaller of two"]);
 }
 
 #[test]
 fn repairing_restores_damaged_files() {
-    let root = tempfile::tempdir().unwrap();
-    let machine = Machine::new(root.path());
+    let machine = Machine::new();
     install(&machine.v1());
-    let before = machine.snapshot();
+    let before = machine.portable_snapshot();
     let dir = machine.install_dir();
     fs::write(dir.join("app.txt"), "damaged").unwrap();
     fs::remove_file(dir.join("lib/old.txt")).unwrap();
@@ -66,29 +73,33 @@ fn repairing_restores_damaged_files() {
     let plan = setup.plan(&Options::default()).unwrap();
     assert_eq!(plan.kind, PlanKind::Repair);
     plan.execute(&mut Silent).unwrap();
-    assert_eq!(machine.snapshot(), before);
+    assert_eq!(machine.portable_snapshot(), before);
 }
 
 #[test]
 fn uninstalling_leaves_nothing() {
-    let root = tempfile::tempdir().unwrap();
-    let machine = Machine::new(root.path());
-    let before = machine.snapshot();
+    let machine = Machine::new();
+    let clean = || {
+        let mut snapshot = machine.snapshot();
+        snapshot.retain(|path, _| !(path.starts_with("HKCU") && path.ends_with('/')));
+        snapshot
+    };
+    let before = clean();
     install(&machine.v1());
     install(&machine.v2());
     machine.v2().uninstall(&mut Silent).unwrap();
     // Including the parents and the state directory the installer created.
-    assert_eq!(machine.snapshot(), before);
+    // Windows keeps the empty keys above those that were removed.
+    assert_eq!(clean(), before);
 
     let again = machine.v2().uninstall(&mut Silent);
     assert!(matches!(again, Err(Error::NotInstalled)));
-    assert_eq!(machine.snapshot(), before);
+    assert_eq!(clean(), before);
 }
 
 #[test]
 fn an_unknown_directory_is_replaced_only_on_request() {
-    let root = tempfile::tempdir().unwrap();
-    let machine = Machine::new(root.path());
+    let machine = Machine::new();
     let dir = machine.install_dir();
     fs::create_dir_all(&dir).unwrap();
     fs::write(dir.join("precious"), "do not delete").unwrap();
@@ -108,16 +119,14 @@ fn an_unknown_directory_is_replaced_only_on_request() {
 
 #[test]
 fn an_empty_directory_is_fine() {
-    let root = tempfile::tempdir().unwrap();
-    let machine = Machine::new(root.path());
+    let machine = Machine::new();
     fs::create_dir_all(machine.install_dir()).unwrap();
     install(&machine.v1());
 }
 
 #[test]
 fn files_that_appear_after_the_plan_are_not_deleted() {
-    let root = tempfile::tempdir().unwrap();
-    let machine = Machine::new(root.path());
+    let machine = Machine::new();
     let setup = machine.v1();
     let plan = setup.plan(&Options::default()).unwrap();
     let dir = machine.install_dir();
@@ -132,14 +141,13 @@ fn files_that_appear_after_the_plan_are_not_deleted() {
 
 #[test]
 fn directories_that_cannot_be_ours_are_refused() {
-    let root = tempfile::tempdir().unwrap();
-    let machine = Machine::new(root.path());
+    let machine = Machine::new();
     let setup = machine.v1();
-    let top = root.path().ancestors().last().unwrap();
+    let top = machine.root.ancestors().last().unwrap();
     // The last two hold the engine's own state.
-    let state = root.path().join("state");
+    let state = machine.root.join("state");
     let ours = state.join(ID).join("app");
-    for dir in ["relative".as_ref(), top, root.path(), &state, &ours] {
+    for dir in ["relative".as_ref(), top, &machine.root, &state, &ours] {
         let mut options = Options::default();
         options.install_dir = Some(dir.into());
         options.replace_unknown = true;
@@ -150,20 +158,18 @@ fn directories_that_cannot_be_ours_are_refused() {
 
 #[test]
 fn an_installed_app_cannot_be_moved() {
-    let root = tempfile::tempdir().unwrap();
-    let machine = Machine::new(root.path());
+    let machine = Machine::new();
     let setup = machine.v1();
     install(&setup);
     let mut options = Options::default();
-    options.install_dir = Some(root.path().join("elsewhere"));
+    options.install_dir = Some(machine.root.join("elsewhere"));
     let plan = setup.plan(&options);
     assert!(matches!(plan, Err(Error::InstalledElsewhere(_))));
 }
 
 #[test]
 fn deleting_the_app_by_hand_counts_as_not_installed() {
-    let root = tempfile::tempdir().unwrap();
-    let machine = Machine::new(root.path());
+    let machine = Machine::new();
     install(&machine.v1());
     fs::remove_dir_all(machine.install_dir()).unwrap();
 
@@ -171,19 +177,18 @@ fn deleting_the_app_by_hand_counts_as_not_installed() {
     let setup = machine.v2();
     assert_eq!(setup.detect().unwrap(), Detected::NotInstalled);
     let mut options = Options::default();
-    options.install_dir = Some(root.path().join("elsewhere"));
+    options.install_dir = Some(machine.root.join("elsewhere"));
     setup.plan(&options).unwrap().execute(&mut Silent).unwrap();
-    assert!(!root.path().join("registry/dropped").exists());
+    assert!(!machine.root.join("registry/dropped").exists());
 
-    fs::remove_dir_all(root.path().join("elsewhere")).unwrap();
+    fs::remove_dir_all(machine.root.join("elsewhere")).unwrap();
     setup.uninstall(&mut Silent).unwrap();
-    assert!(snapshot_of(&root.path().join("registry")).is_empty());
+    assert!(snapshot_of(&machine.root.join("registry")).is_empty());
 }
 
 #[test]
 fn downgrading_needs_permission() {
-    let root = tempfile::tempdir().unwrap();
-    let machine = Machine::new(root.path());
+    let machine = Machine::new();
     install(&machine.v2());
     let before = machine.snapshot();
 
@@ -208,8 +213,7 @@ fn downgrading_needs_permission() {
 
 #[test]
 fn dropping_an_action_without_retiring_it_is_an_error() {
-    let root = tempfile::tempdir().unwrap();
-    let machine = Machine::new(root.path());
+    let machine = Machine::new();
     install(&machine.v1());
     let forgetful = machine.setup(machine.definition(), "2.0.0", v2_files());
     let plan = forgetful.plan(&Options::default());
@@ -243,8 +247,7 @@ impl Action for Broken {
 
 #[test]
 fn a_failing_action_undoes_the_upgrade() {
-    let root = tempfile::tempdir().unwrap();
-    let machine = Machine::new(root.path());
+    let machine = Machine::new();
     install(&machine.v1());
     let before = machine.snapshot();
     let definition = machine
@@ -260,8 +263,7 @@ fn a_failing_action_undoes_the_upgrade() {
 
 #[test]
 fn a_damaged_payload_changes_nothing() {
-    let root = tempfile::tempdir().unwrap();
-    let machine = Machine::new(root.path());
+    let machine = Machine::new();
     install(&machine.v1());
     let before = machine.snapshot();
 
@@ -281,8 +283,7 @@ fn a_damaged_payload_changes_nothing() {
             .definition()
             .action(machine.register("kept", "2"))
             .retired_action(machine.register("dropped", "1"));
-        let locations = Locations::new(root.path().join("apps"), root.path().join("state"));
-        let setup = Setup::new(definition, payload, locations).unwrap();
+        let setup = Setup::new(definition, payload, machine.locations()).unwrap();
         let result = setup
             .plan(&Options::default())
             .unwrap()
@@ -294,18 +295,16 @@ fn a_damaged_payload_changes_nothing() {
 
 #[test]
 fn a_payload_for_another_app_is_refused() {
-    let root = tempfile::tempdir().unwrap();
     let payload = Payload::new(v1_files().manifest("1.0.0"), v1_files());
     let definition = Definition::new("com.example.other", "Other");
-    let locations = Locations::new(root.path(), root.path());
+    let locations = Locations::new("a", "b");
     let setup = Setup::new(definition, payload, locations);
     assert!(matches!(setup, Err(Error::WrongApp { .. })));
 }
 
 #[test]
 fn bad_definitions_are_refused() {
-    let root = tempfile::tempdir().unwrap();
-    let machine = Machine::new(root.path());
+    let machine = Machine::new();
     let twice = machine.definition().action(machine.register("a", ""));
     let bad = [
         Definition::new("demo", "Demo"),
@@ -324,8 +323,7 @@ fn bad_definitions_are_refused() {
 
 #[test]
 fn two_installers_cannot_run_at_once() {
-    let root = tempfile::tempdir().unwrap();
-    let machine = Machine::new(root.path());
+    let machine = Machine::new();
     let (first, second) = (machine.v1(), machine.v1());
     let second = second.plan(&Options::default()).unwrap();
     let mut result = None;
@@ -341,9 +339,8 @@ fn two_installers_cannot_run_at_once() {
 
 #[test]
 fn leftovers_of_earlier_runs_are_swept() {
-    let root = tempfile::tempdir().unwrap();
-    let machine = Machine::new(root.path());
-    let deep = root.path().join("apps/deep");
+    let machine = Machine::new();
+    let deep = machine.root.join("apps/deep");
     let ours = deep.join(format!(".{ID}.1f.old"));
     let others = [format!(".{ID}.other.1f.old"), format!(".{ID}.notes.old")];
     let others = others.map(|name| deep.join(name));
@@ -416,8 +413,7 @@ fn a_directory_in_use_can_be_retried_or_left_alone() {
         }
     }
 
-    let root = tempfile::tempdir().unwrap();
-    let machine = Machine::new(root.path());
+    let machine = Machine::new();
     install(&machine.v1());
     let before = machine.snapshot();
     let ask = |retry| Ask {
@@ -438,4 +434,157 @@ fn a_directory_in_use_can_be_retried_or_left_alone() {
     plan.execute(&mut retry).unwrap();
     assert_eq!(retry.asked, 1);
     assert_eq!(snapshot_of(&machine.install_dir()), expected(&v2_files()));
+}
+
+/// Not a test: the app that is still running.
+#[test]
+#[ignore]
+fn app() {
+    if std::env::var("RS_SETUP_TEST_APP").is_ok() {
+        std::thread::sleep(std::time::Duration::from_secs(60));
+    }
+}
+
+#[cfg(any(windows, target_os = "macos"))]
+#[test]
+fn a_running_app_has_to_be_closed_first() {
+    struct Close {
+        app: std::process::Child,
+        asked: usize,
+        close: bool,
+    }
+    impl Observer for Close {
+        fn on_event(&mut self, _: Event) {}
+        fn on_blocked(&mut self, blocked: &Blocked) -> Decision {
+            assert_eq!(blocked.used_by, [name()]);
+            self.asked += 1;
+            if !self.close {
+                return Decision::Abort;
+            }
+            self.app.kill().unwrap();
+            self.app.wait().unwrap();
+            Decision::Retry
+        }
+    }
+    fn name() -> String {
+        format!("running{}", std::env::consts::EXE_SUFFIX)
+    }
+
+    let machine = Machine::new();
+    install(&machine.v1());
+    let program = machine.install_dir().join(name());
+    fs::copy(std::env::current_exe().unwrap(), &program).unwrap();
+    let mut command = std::process::Command::new(program);
+    command.args(["--exact", "app", "--ignored"]);
+    command.env("RS_SETUP_TEST_APP", "1");
+    let mut observer = Close {
+        app: command.spawn().unwrap(),
+        asked: 0,
+        close: false,
+    };
+
+    let before = machine.snapshot();
+    let setup = machine.v2();
+    let plan = setup.plan(&Options::default()).unwrap();
+    assert!(matches!(plan.execute(&mut observer), Err(Error::InUse(_))));
+    assert!(matches!(
+        setup.uninstall(&mut observer),
+        Err(Error::InUse(_))
+    ));
+    assert_eq!((observer.asked, machine.snapshot() == before), (2, true));
+
+    observer.close = true;
+    plan.execute(&mut observer).unwrap();
+    assert_eq!(observer.asked, 3);
+    assert_eq!(snapshot_of(&machine.install_dir()), expected(&v2_files()));
+}
+
+#[cfg(any(windows, target_os = "macos"))]
+#[test]
+fn waits_for_the_app_that_started_the_update() {
+    let mut command = std::process::Command::new(std::env::current_exe().unwrap());
+    command.args(["--exact", "app", "--ignored"]);
+    command.env("RS_SETUP_TEST_APP", "1");
+    let mut app = command.spawn().unwrap();
+    let args = ["--wait-pid".into(), app.id().to_string()];
+    let args = cli::Args::parse(args).unwrap();
+
+    let closing = std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        app.kill().unwrap();
+        app.wait().unwrap();
+    });
+    let start = std::time::Instant::now();
+    args.wait().unwrap();
+    assert!(start.elapsed().as_millis() >= 300);
+    closing.join().unwrap();
+    // It is gone now.
+    args.wait().unwrap();
+}
+
+#[test]
+fn a_log_tells_what_happened() {
+    let machine = Machine::new();
+    let path = machine.root.join("log");
+    let log = ["--silent", "--log", path.to_str().unwrap()];
+    machine
+        .v1()
+        .run(&cli::Args::parse(log).unwrap(), &mut Silent)
+        .unwrap();
+    let uninstall = cli::Args::parse(log.into_iter().chain(["--uninstall"])).unwrap();
+    machine.v1().run(&uninstall, &mut Silent).unwrap();
+    assert!(machine.v1().run(&uninstall, &mut Silent).is_err());
+
+    let log = fs::read_to_string(path).unwrap();
+    for part in [
+        "Demo 1.0.0",
+        "app.txt",
+        "action kept",
+        "failed: the app is not",
+    ] {
+        assert!(log.contains(part), "{part:?} is missing from {log}");
+    }
+    assert_eq!(log.matches("succeeded").count(), 2);
+}
+
+#[test]
+fn an_uninstaller_cannot_install() {
+    let machine = Machine::new();
+    install(&machine.v1());
+    let mut manifest = Files(Vec::new()).manifest("1.0.0");
+    manifest.uninstall_only = true;
+    let definition = machine
+        .definition()
+        .action(machine.register("kept", "1"))
+        .action(machine.register("dropped", "1"));
+    let payload = Payload::new(manifest, Files(Vec::new()));
+    let setup = Setup::new(definition, payload, machine.locations()).unwrap();
+    let plan = setup.plan(&Options::default());
+    assert!(matches!(plan, Err(Error::UninstallOnly)));
+    // Without `--uninstall`, as "Installed apps" would start it.
+    setup.run(&cli::Args::default(), &mut Silent).unwrap();
+    assert!(!machine.install_dir().exists());
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn url_schemes_have_to_be_in_the_info_plist() {
+    const PLIST: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
+        <plist version="1.0"><dict><key>CFBundleURLTypes</key><array><dict>
+        <key>CFBundleURLSchemes</key><array><string>Declared</string></array>
+        </dict></array></dict></plist>"#;
+    let machine = Machine::new();
+    let files = || Files(vec![("Contents/", ""), ("Contents/Info.plist", PLIST)]);
+    let install = |scheme, files| {
+        let definition = machine.definition().url_scheme(scheme);
+        let setup = machine.setup(definition, "1.0.0", files);
+        let plan = setup.plan(&Options::default())?;
+        plan.execute(&mut Silent)
+    };
+    for (scheme, files) in [("other", files()), ("declared", v1_files())] {
+        let result = install(scheme, files);
+        assert!(matches!(result, Err(Error::UndeclaredUrlScheme(s)) if s == scheme));
+        assert!(!machine.install_dir().exists());
+    }
+    install("declared", files()).unwrap();
 }

@@ -19,6 +19,8 @@ eframe = "0.38"
 egui = "0.38"
 egui_component = "0.7"
 lexopt = "0.3"
+libc = "0.2"
+plist = "1"
 same-file = "1"
 semver = { version = "1", features = ["serde"] }
 serde = { version = "1", features = ["derive"] }
@@ -28,6 +30,9 @@ sys-locale = "0.3"
 tempfile = "3"
 thiserror = "2"
 walkdir = "2"
+# The version eframe uses. windows-registry 0.6 is made for it.
+windows = "0.62"
+windows-registry = "0.6"
 
 [workspace.lints.rust]
 unsafe_op_in_unsafe_fn = "deny"

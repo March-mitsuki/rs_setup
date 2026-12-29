@@ -29,6 +29,8 @@ pub enum Error {
     DamagedPayload(String),
     #[error("the user's home directory could not be found")]
     NoHomeDirectory,
+    #[error("this program can only uninstall the app")]
+    UninstallOnly,
     #[error("the app is not installed")]
     NotInstalled,
     #[error("the app is already installed in {}", .0.display())]
@@ -52,6 +54,11 @@ pub enum Error {
         id: String,
         source: crate::ActionError,
     },
+    /// macOS takes the schemes from `Info.plist`, so they have to match.
+    #[error("the app's Info.plist does not declare the URL scheme {0:?}")]
+    UndeclaredUrlScheme(String),
+    #[error("process {0} did not exit in time")]
+    StillRunning(u32),
     #[error("cancelled")]
     Cancelled,
     /// The system is in between. [`Setup::recover`](crate::Setup::recover) tries again.

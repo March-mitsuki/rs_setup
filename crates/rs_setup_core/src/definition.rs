@@ -99,6 +99,20 @@ impl Definition {
                 return invalid(format!("{name:?} cannot be used as a directory name"));
             }
         }
+        for scheme in &self.url_schemes {
+            let mut chars = scheme.chars();
+            let first = chars.next().is_some_and(|c| c.is_ascii_lowercase());
+            let rest = |c: char| c.is_ascii_lowercase() || c.is_ascii_digit() || "+-.".contains(c);
+            if !first || !chars.all(rest) {
+                return invalid(format!("{scheme:?} is not a lowercase URL scheme"));
+            }
+        }
+        #[cfg(windows)]
+        if self.executable.is_none()
+            && !(self.url_schemes.is_empty() && self.windows.shortcuts.is_empty())
+        {
+            return invalid("shortcuts and URL schemes need an executable".into());
+        }
         let mut ids = HashSet::new();
         for action in self.actions.iter().chain(&self.retired) {
             if !ids.insert(action.id()) {

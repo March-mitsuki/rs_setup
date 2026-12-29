@@ -6,15 +6,17 @@
 
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
-use std::{fs, thread};
+use std::{env, fs, io, thread};
 
 use serde_json::Value;
 
 use crate::journal::{Begin, Journal, Kind, Record};
+use crate::os::{self, Installation};
+use crate::system::{Content, Place, SystemItem};
 use crate::unpack::unpack;
 use crate::{
-    Action, ActionCx, ActionRecord, Blocked, Decision, Error, Event, Observer, Plan, Receipt,
-    Result, Setup, files,
+    Action, ActionCx, ActionRecord, Blocked, Decision, Error, Event, Observer, Options, Plan,
+    Receipt, Result, Setup, files,
 };
 
 pub(crate) fn install(plan: &Plan<'_>, observer: &mut dyn Observer) -> Result<Receipt> {
@@ -44,7 +46,7 @@ pub(crate) fn install(plan: &Plan<'_>, observer: &mut dyn Observer) -> Result<Re
         setup,
         observer,
     };
-    match run.install() {
+    match run.install(&plan.options) {
         Ok(receipt) => run.finish_install(receipt),
         Err(cause) => Err(run.fail(cause)),
     }
@@ -54,6 +56,7 @@ pub(crate) fn uninstall(setup: &Setup, observer: &mut dyn Observer) -> Result<()
     let _lock = setup.lock()?;
     let previous = setup.receipt()?.ok_or(Error::NotInstalled)?;
     setup.check_actions(&previous)?;
+    leave(&[&previous.install_dir, &setup.state_dir()]);
 
     let begin = Begin {
         run: new_run(),
@@ -110,7 +113,7 @@ struct Run<'a> {
 }
 
 impl Run<'_> {
-    fn install(&mut self) -> Result<Receipt> {
+    fn install(&mut self, options: &Options) -> Result<Receipt> {
         self.checkpoint()?;
         let begin = self.journal.begin.clone();
         let staging = self.staging();
@@ -118,20 +121,37 @@ impl Run<'_> {
             fs::create_dir(dir).map_err(Error::io(dir))?;
             self.checkpoint()?;
         }
-        unpack(&self.setup.payload, &staging, self.observer)?;
-        self.checkpoint()?;
-
-        self.journal.push(Record::Move)?;
-        self.checkpoint()?;
-        if begin.existed {
-            self.rename(&begin.install_dir, &self.backup())?;
-            self.checkpoint()?;
-        }
-        self.rename(&staging, &begin.install_dir)?;
-        self.checkpoint()?;
-
         let setup = self.setup;
+        let manifest = &setup.payload.manifest;
+        let uninstaller = setup.uninstaller_path(&begin.run);
+        unpack(&setup.payload, &staging, &uninstaller, self.observer)?;
+        os::current::check(&setup.definition, &staging)?;
+        self.checkpoint()?;
+
+        if begin.existed {
+            self.wait_until_closed()?;
+        }
+        self.replace(&staging)?;
+
         let previous = begin.previous.as_ref();
+        let installation = Installation {
+            definition: &setup.definition,
+            manifest,
+            options,
+            previous,
+            install_dir: &begin.install_dir,
+            uninstaller: manifest.uninstaller.as_ref().map(|_| &*uninstaller),
+        };
+        let system = os::current::system_items(&installation, &setup.locations)?;
+        let old = previous.into_iter().flat_map(|p| &p.system);
+        for old in old.filter(|old| system.iter().all(|new| new.place != old.place)) {
+            self.remove_item(old)?;
+        }
+        for item in &system {
+            let before = self.read(&item.place)?;
+            self.change(&item.place, before, Some(&item.content))?;
+        }
+
         let mut actions = Vec::new();
         for action in setup.actions() {
             let id = action.id().to_owned();
@@ -155,12 +175,17 @@ impl Run<'_> {
             .into_iter()
             .flat_map(|p| p.actions.iter().chain(&p.retired));
         let retired = old.filter(|old| actions.iter().all(|new| new.id != old.id));
+        #[cfg(windows)]
+        let declined_shortcuts = os::windows::shortcuts(&installation).1;
         let receipt = Receipt {
             app_id: setup.definition.id.clone(),
             version: setup.version().clone(),
             install_dir: begin.install_dir,
             retired: retired.cloned().collect(),
             actions,
+            system,
+            #[cfg(windows)]
+            declined_shortcuts,
             parents,
             run: begin.run,
         };
@@ -181,7 +206,12 @@ impl Run<'_> {
             self.warn(result);
             self.pass();
         }
+        self.clean_up(&self.staging());
         self.clean_up(&self.backup());
+        self.remove_uninstallers(Some(&receipt.run));
+        if self.setup.locations.notify {
+            os::current::notify(&receipt.install_dir);
+        }
         let removed = self.journal.remove();
         if let Err(error) = removed {
             self.observer.on_event(Event::Warning(error.to_string()));
@@ -191,11 +221,15 @@ impl Run<'_> {
 
     fn uninstall(&mut self, previous: &Receipt) -> Result<()> {
         self.checkpoint()?;
+        self.wait_until_closed()?;
         for old in previous.actions.iter().chain(&previous.retired).rev() {
             self.journal.push(Record::Revert { id: old.id.clone() })?;
             self.checkpoint()?;
             self.revert(self.setup.action(&old.id)?, &old.saved, None)?;
             self.checkpoint()?;
+        }
+        for item in &previous.system {
+            self.remove_item(item)?;
         }
         self.journal.push(Record::Move)?;
         self.checkpoint()?;
@@ -212,8 +246,12 @@ impl Run<'_> {
     fn finish_uninstall(mut self) -> Result<()> {
         self.pass();
         self.clean_up(&self.backup());
+        self.remove_uninstallers(None);
         if let Some(previous) = &self.journal.begin.previous {
             files::remove_empty(&previous.parents);
+            if self.setup.locations.notify {
+                os::current::notify(&previous.install_dir);
+            }
         }
         self.journal.remove()
     }
@@ -243,6 +281,9 @@ impl Run<'_> {
         let begin = self.journal.begin.clone();
         let records = self.journal.records.clone();
         for record in records.iter().rev() {
+            if let Record::Change { place, before } = record {
+                self.write(place, before.as_ref())?;
+            }
             let Record::Apply { id } = record else {
                 continue;
             };
@@ -269,8 +310,12 @@ impl Run<'_> {
                 self.rename(&backup, &begin.install_dir)?;
                 self.pass();
             }
+        } else {
+            #[cfg(target_os = "macos")]
+            self.undo_swap(&records, &staging)?;
         }
         self.clean_up(&staging);
+        self.clean_up(&self.setup.uninstaller_path(&begin.run));
         files::remove_empty(&begin.parents);
         self.pass();
         Ok(())
@@ -287,6 +332,9 @@ impl Run<'_> {
             return Err(Error::NotInstalled);
         };
         for record in self.journal.records.clone().iter().rev() {
+            if let Record::Change { place, before } = record {
+                self.write(place, before.as_ref())?;
+            }
             let Record::Revert { id } = record else {
                 continue;
             };
@@ -343,31 +391,156 @@ impl Run<'_> {
         })
     }
 
-    /// Asks the observer what to do for as long as something is in the way.
+    /// Puts the new directory into place.
+    fn replace(&mut self, staging: &Path) -> Result<()> {
+        let install_dir = self.journal.begin.install_dir.clone();
+        #[cfg(target_os = "macos")]
+        if self.journal.begin.existed {
+            let new = files::inode(staging).map_err(Error::io(staging))?;
+            self.journal.push(Record::Swap { new })?;
+            self.checkpoint()?;
+            let mut swapped = false;
+            self.unblock(|| {
+                swapped = files::swap(staging, &install_dir)?;
+                Ok(())
+            })?;
+            self.checkpoint()?;
+            if swapped {
+                return Ok(());
+            }
+        }
+        self.journal.push(Record::Move)?;
+        self.checkpoint()?;
+        if self.journal.begin.existed {
+            self.rename(&install_dir, &self.backup())?;
+            self.checkpoint()?;
+        }
+        self.rename(staging, &install_dir)?;
+        self.checkpoint()
+    }
+
+    #[cfg(target_os = "macos")]
+    fn undo_swap(&mut self, records: &[Record], staging: &Path) -> Result<()> {
+        let install_dir = self.journal.begin.install_dir.clone();
+        let mut swaps = records.iter().filter_map(|record| match record {
+            Record::Swap { new } => Some(*new),
+            _ => None,
+        });
+        let new_is_in_place =
+            |new| files::exists(staging) && files::inode(&install_dir).ok() == Some(new);
+        if swaps.next().is_some_and(new_is_in_place) {
+            self.unblock(|| files::swap(staging, &install_dir).map(drop))?;
+            self.pass();
+        }
+        Ok(())
+    }
+
+    fn read(&self, place: &Place) -> Result<Option<Content>> {
+        place.read().map_err(Error::io(place.path()))
+    }
+
+    fn write(&mut self, place: &Place, content: Option<&Content>) -> Result<()> {
+        place.write(content).map_err(Error::io(place.path()))?;
+        self.pass();
+        Ok(())
+    }
+
+    /// Changes something elsewhere in the system. `before` is what is there now.
+    fn change(
+        &mut self,
+        place: &Place,
+        before: Option<Content>,
+        after: Option<&Content>,
+    ) -> Result<()> {
+        self.journal.push(Record::Change {
+            place: place.clone(),
+            before,
+        })?;
+        self.checkpoint()?;
+        place.write(after).map_err(Error::io(place.path()))?;
+        self.checkpoint()
+    }
+
+    fn remove_item(&mut self, item: &SystemItem) -> Result<()> {
+        match self.read(&item.place)? {
+            Some(now) if !item.taken_over(&now) => self.change(&item.place, Some(now), None),
+            _ => Ok(()),
+        }
+    }
+
+    fn remove_uninstallers(&mut self, keep: Option<&str>) {
+        let keep = keep.map(|run| self.setup.uninstaller_path(run));
+        for path in self.setup.uninstallers() {
+            if Some(&path) == keep.as_ref() {
+                continue;
+            }
+            let mut result = files::remove(&path);
+            if result.is_err() && env::current_exe().is_ok_and(|exe| is_same(&exe, &path)) {
+                // Windows cannot delete a running program, but it can move one.
+                let run = &self.journal.begin.run;
+                let suffix = env::consts::EXE_SUFFIX;
+                let temporary = env::temp_dir().join(format!("rs_setup_{run}{suffix}"));
+                result = fs::rename(&path, temporary).or_else(|_| {
+                    // The temporary directory is on another disk.
+                    let id = &self.setup.definition.id;
+                    let state = &self.setup.locations.state;
+                    fs::rename(&path, state.join(format!(".{id}.{run}.old")))
+                });
+            }
+            self.warn(result.map_err(Error::io(path)));
+        }
+        self.pass();
+    }
+
+    /// Asks the observer for as long as the app is running.
+    fn wait_until_closed(&mut self) -> Result<()> {
+        let install_dir = self.journal.begin.install_dir.clone();
+        for tries in 1.. {
+            let used_by = os::current::running_in(&install_dir);
+            if used_by.is_empty() {
+                break;
+            }
+            // Programs that belong to the app may need a moment to exit after it.
+            if tries % 20 != 0 {
+                thread::sleep(Duration::from_millis(50));
+                continue;
+            }
+            self.ask(used_by)?;
+            self.checkpoint()?;
+        }
+        Ok(())
+    }
+
+    fn ask(&mut self, used_by: Vec<String>) -> Result<()> {
+        let path = self.journal.begin.install_dir.clone();
+        let blocked = Blocked { path, used_by };
+        match self.observer.on_blocked(&blocked) {
+            Decision::Retry => Ok(()),
+            Decision::Abort => Err(Error::InUse(blocked.path)),
+        }
+    }
+
     fn rename(&mut self, from: &Path, to: &Path) -> Result<()> {
-        let mut tries = 0;
-        loop {
-            let error = match fs::rename(from, to) {
-                Ok(()) => return Ok(()),
-                Err(e) if files::is_blocked(&e) => e,
-                Err(e) => return Err(Error::io(from)(e)),
-            };
+        self.unblock(|| fs::rename(from, to))
+    }
+
+    /// Asks the observer what to do for as long as something is in the way.
+    fn unblock(&mut self, mut change: impl FnMut() -> io::Result<()>) -> Result<()> {
+        let install_dir = self.journal.begin.install_dir.clone();
+        for tries in 1.. {
+            match change() {
+                Ok(()) => break,
+                Err(e) if files::is_blocked(&e) => {}
+                Err(e) => return Err(Error::io(install_dir)(e)),
+            }
             // Virus scanners open new files for a moment. Do not bother the user.
-            tries += 1;
             if cfg!(windows) && tries % 20 != 0 {
                 thread::sleep(Duration::from_millis(50));
                 continue;
             }
-            let blocked = Blocked {
-                path: self.journal.begin.install_dir.clone(),
-                used_by: Vec::new(),
-            };
-            drop(error);
-            match self.observer.on_blocked(&blocked) {
-                Decision::Retry => {}
-                Decision::Abort => return Err(Error::InUse(blocked.path)),
-            }
+            self.ask(os::current::users_of(&install_dir))?;
         }
+        Ok(())
     }
 
     /// A point where the run can be cancelled.
@@ -402,13 +575,28 @@ fn new_run() -> String {
     format!("{nanos:x}{:x}", std::process::id())
 }
 
+/// Moves out of directories that are about to be deleted. Windows cannot delete
+/// the current directory of a running program.
+fn leave(dirs: &[&Path]) {
+    let inside = |current: PathBuf| dirs.iter().any(|dir| current.starts_with(dir));
+    if cfg!(windows) && env::current_dir().is_ok_and(inside) {
+        let _ = env::set_current_dir(env::temp_dir());
+    }
+}
+
+fn is_same(a: &Path, b: &Path) -> bool {
+    same_file::is_same_file(a, b).unwrap_or(false)
+}
+
 /// Removes what earlier runs could not. Nothing depends on it, so errors are
 /// left for the next time.
 fn sweep(setup: &Setup, install_dir: &Path) {
-    let Some(entries) = install_dir.parent().and_then(|dir| fs::read_dir(dir).ok()) else {
-        return;
-    };
-    for entry in entries.flatten() {
+    let dirs = [install_dir.parent(), Some(&*setup.locations.state)];
+    let entries = dirs
+        .into_iter()
+        .flatten()
+        .filter_map(|dir| fs::read_dir(dir).ok());
+    for entry in entries.flatten().flatten() {
         let name = entry.file_name();
         let ours = name.to_str().is_some_and(|name| {
             let run = name.strip_prefix(&format!(".{}.", setup.definition.id));

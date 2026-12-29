@@ -39,6 +39,8 @@ pub fn scan(root: &Path, app_id: impl Into<String>, version: Version) -> io::Res
         app_id: app_id.into(),
         version,
         entries,
+        uninstaller: None,
+        uninstall_only: false,
     })
 }
 

@@ -15,6 +15,13 @@ pub struct Manifest {
     pub version: Version,
     /// Relative to the install directory. Parents come before their children.
     pub entries: Vec<Entry>,
+    /// The program that uninstalls the app. It is kept outside the install
+    /// directory.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub uninstaller: Option<Entry>,
+    /// Set in the uninstaller's own payload, which has no files.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub uninstall_only: bool,
 }
 
 impl Manifest {
@@ -24,7 +31,14 @@ impl Manifest {
             EntryKind::File { size, .. } => size,
             _ => 0,
         };
-        self.entries.iter().map(size).sum()
+        self.files().map(size).sum()
+    }
+
+    /// The files in the order a [`Source`] gives them out. The uninstaller is
+    /// the last one.
+    pub fn files(&self) -> impl Iterator<Item = &Entry> {
+        let is_file = |entry: &&Entry| matches!(entry.kind, EntryKind::File { .. });
+        self.entries.iter().filter(is_file).chain(&self.uninstaller)
     }
 }
 
@@ -53,7 +67,7 @@ pub enum EntryKind {
 
 /// Gives out the contents of a payload's files.
 pub trait Source: fmt::Debug + Send + Sync {
-    /// Calls `visit` for every file, in manifest order. Going through the files
+    /// Calls `visit` for everything in [`Manifest::files`], in that order. Going through the files
     /// in one pass lets a source compress them together and stream them.
     fn read(
         &self,
@@ -84,7 +98,7 @@ impl Payload {
 }
 
 /// Reads files from a directory instead of a packed payload, for development
-/// and tests.
+/// and tests. There is no uninstaller.
 #[derive(Clone, Debug)]
 pub struct DirSource(pub PathBuf);
 
@@ -94,12 +108,10 @@ impl Source for DirSource {
         manifest: &Manifest,
         visit: &mut dyn FnMut(&Entry, &mut dyn Read) -> Result<()>,
     ) -> Result<()> {
-        for entry in &manifest.entries {
-            if let EntryKind::File { .. } = entry.kind {
-                let path = entry.path.under(&self.0);
-                let mut file = File::open(&path).map_err(Error::io(path))?;
-                visit(entry, &mut file)?;
-            }
+        for entry in manifest.files() {
+            let path = entry.path.under(&self.0);
+            let mut file = File::open(&path).map_err(Error::io(path))?;
+            visit(entry, &mut file)?;
         }
         Ok(())
     }

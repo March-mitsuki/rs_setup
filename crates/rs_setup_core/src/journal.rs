@@ -12,6 +12,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use crate::system::{Content, Place};
 use crate::{Error, Receipt, Result, files};
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -19,8 +20,17 @@ use crate::{Error, Receipt, Result, files};
 pub(crate) enum Record {
     /// First record of every journal.
     Begin(Box<Begin>),
-    /// Directories are about to be moved.
+    /// The old directory is about to be moved aside and the new one into its place.
     Move,
+    /// The two directories are about to be swapped. `new` is the inode of the new
+    /// one, which tells whether that happened.
+    #[cfg(target_os = "macos")]
+    Swap { new: u64 },
+    /// Something elsewhere in the system is about to be changed.
+    Change {
+        place: Place,
+        before: Option<Content>,
+    },
     /// An action is about to be applied.
     Apply { id: String },
     /// The action was applied and returned this value.

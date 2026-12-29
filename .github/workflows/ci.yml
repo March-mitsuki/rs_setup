@@ -45,5 +45,8 @@ jobs:
         run: cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
       - name: Test
         run: cargo test --locked --workspace --all-features --no-fail-fast
+      # CI is an administrator, so nobody has to answer a prompt.
+      - name: Test running elevated
+        run: cargo test --locked -p rs_setup_core --test windows -- --ignored
       # Once the engine can install: run the demo unattended here, then check the
       # files, registry and shortcuts after installing, upgrading and uninstalling.

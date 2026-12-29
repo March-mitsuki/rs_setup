@@ -9,26 +9,41 @@ use crate::{Error, Result};
 pub struct Locations {
     /// The directory apps are installed into.
     pub apps: PathBuf,
-    /// Where receipts and journals are kept.
+    /// Where receipts, journals and uninstallers are kept.
     pub state: PathBuf,
+    /// Without it there are no shortcuts, URL schemes and no entry in
+    /// "Installed apps".
+    #[cfg(windows)]
+    pub places: Option<crate::os::windows::Places>,
+    /// Whether the system should be told about apps that were installed.
+    pub(crate) notify: bool,
 }
 
 impl Locations {
+    /// Keeps everything inside these two directories.
     pub fn new(apps: impl Into<PathBuf>, state: impl Into<PathBuf>) -> Self {
         Self {
             apps: apps.into(),
             state: state.into(),
+            #[cfg(windows)]
+            places: None,
+            notify: false,
         }
     }
 
     pub fn current_user() -> Result<Self> {
         let dirs = directories::BaseDirs::new().ok_or(Error::NoHomeDirectory)?;
         let local = dirs.data_local_dir();
-        let apps = if cfg!(target_os = "macos") {
-            PathBuf::from("/Applications")
-        } else {
-            local.to_path_buf()
-        };
-        Ok(Self::new(apps, local.join("rs_setup")))
+        #[cfg(target_os = "macos")]
+        let apps = crate::os::macos::applications(dirs.home_dir());
+        #[cfg(not(target_os = "macos"))]
+        let apps = local;
+        let mut locations = Self::new(apps, local.join("rs_setup"));
+        #[cfg(windows)]
+        {
+            locations.places = Some(crate::os::windows::Places::current_user()?);
+        }
+        locations.notify = true;
+        Ok(locations)
     }
 }

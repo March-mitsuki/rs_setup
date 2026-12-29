@@ -8,15 +8,23 @@ use std::path::{Path, PathBuf};
 use rs_setup_core::*;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
+use tempfile::TempDir;
 
 pub const ID: &str = "com.example.demo";
+const UNINSTALLER: &str = "uninstall.exe";
 
 /// Files given as `(path, contents)`. A path ending in `/` is a directory, and
-/// contents starting with `->` make a symlink.
+/// contents starting with `->` make a symlink. `uninstall.exe` is the
+/// uninstaller.
 #[derive(Clone, Debug)]
 pub struct Files(pub Vec<(&'static str, &'static str)>);
 
 impl Files {
+    /// Without the uninstaller.
+    fn app(&self) -> impl Iterator<Item = &(&'static str, &'static str)> {
+        self.0.iter().filter(|(path, _)| *path != UNINSTALLER)
+    }
+
     pub fn manifest(&self, version: &str) -> Manifest {
         let entry = |(path, contents): &(&str, &str)| {
             let kind = if path.ends_with('/') {
@@ -38,7 +46,13 @@ impl Files {
         Manifest {
             app_id: ID.into(),
             version: version.parse().unwrap(),
-            entries: self.0.iter().map(entry).collect(),
+            entries: self.app().map(entry).collect(),
+            uninstaller: self
+                .0
+                .iter()
+                .find(|(path, _)| *path == UNINSTALLER)
+                .map(entry),
+            uninstall_only: false,
         }
     }
 }
@@ -49,9 +63,9 @@ impl Source for Files {
         manifest: &Manifest,
         visit: &mut dyn FnMut(&Entry, &mut dyn Read) -> Result<()>,
     ) -> Result<()> {
-        for entry in &manifest.entries {
+        for entry in manifest.files() {
             let file = self.0.iter().find(|(path, _)| *path == entry.path.as_str());
-            if let (EntryKind::File { .. }, Some((_, contents))) = (&entry.kind, file) {
+            if let Some((_, contents)) = file {
                 visit(entry, &mut contents.as_bytes())?;
             }
         }
@@ -103,15 +117,48 @@ impl Action for Register {
 /// A temporary system to install into.
 pub struct Machine {
     pub root: PathBuf,
+    /// Removes everything when dropped. A child process only borrows the machine.
+    owned: Option<TempDir>,
 }
 
 impl Machine {
-    pub fn new(root: &Path) -> Self {
-        fs::create_dir_all(root.join("registry")).unwrap();
+    pub fn new() -> Self {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().to_path_buf();
+        fs::create_dir(root.join("registry")).unwrap();
+        fs::create_dir(root.join("shortcuts")).unwrap();
         // Outside the install directory, so it must survive everything.
-        fs::create_dir_all(root.join("data")).unwrap();
+        fs::create_dir(root.join("data")).unwrap();
         fs::write(root.join("data/settings"), "mine").unwrap();
-        Self { root: root.into() }
+        Self {
+            root,
+            owned: Some(dir),
+        }
+    }
+
+    pub fn borrow(root: PathBuf) -> Self {
+        Self { root, owned: None }
+    }
+
+    pub fn locations(&self) -> Locations {
+        #[allow(unused_mut)]
+        let mut locations = Locations::new(self.root.join("apps"), self.root.join("state"));
+        #[cfg(windows)]
+        {
+            locations.places = Some(os::windows::Places {
+                start_menu: self.root.join("shortcuts"),
+                desktop: self.root.clone(),
+                registry: self.registry(),
+            });
+        }
+        locations
+    }
+
+    /// Nothing else uses this key, and it is deleted with the machine.
+    #[cfg(windows)]
+    pub fn registry(&self) -> String {
+        let name = self.root.file_name().unwrap().to_str().unwrap();
+        format!(r"Software\rs_setup_test\{name}")
     }
 
     pub fn install_dir(&self) -> PathBuf {
@@ -119,7 +166,18 @@ impl Machine {
     }
 
     pub fn definition(&self) -> Definition {
-        Definition::new(ID, "Demo").default_install_dir(self.install_dir())
+        let definition = Definition::new(ID, "Demo").default_install_dir(self.install_dir());
+        #[cfg(windows)]
+        let definition = {
+            use os::windows::{DefinitionExt, Shortcut};
+            definition
+                .executable(RelPath::new("app.txt").unwrap())
+                .publisher("Example")
+                .shortcut(Shortcut::StartMenu)
+                .shortcut(Shortcut::Desktop)
+                .url_scheme("rs-setup-demo")
+        };
+        definition
     }
 
     pub fn register(&self, id: &'static str, value: &'static str) -> Register {
@@ -129,8 +187,7 @@ impl Machine {
 
     pub fn setup(&self, definition: Definition, version: &str, files: Files) -> Setup {
         let payload = Payload::new(files.manifest(version), files);
-        let locations = Locations::new(self.root.join("apps"), self.root.join("state"));
-        Setup::new(definition, payload, locations).unwrap()
+        Setup::new(definition, payload, self.locations()).unwrap()
     }
 
     pub fn v1(&self) -> Setup {
@@ -149,20 +206,70 @@ impl Machine {
         self.setup(definition, "2.0.0", v2_files())
     }
 
-    /// Everything on the machine: contents, and executable bits and symlinks
-    /// where the system has them.
+    /// Everything on the machine: contents, and executable bits, symlinks and
+    /// registry keys where the system has them.
     pub fn snapshot(&self) -> Snapshot {
         let mut snapshot = Snapshot::new();
         scan(&self.root, &self.root, &mut snapshot);
-        // Written anew by every run. It only matters whether it is there.
-        for (path, contents) in &mut snapshot {
-            if path.ends_with("receipt.json") {
-                let mut receipt: Value = serde_json::from_str(contents).unwrap();
-                receipt["run"] = Value::Null;
-                *contents = receipt.to_string();
-            }
+        #[cfg(windows)]
+        if let Ok(key) = windows_registry::CURRENT_USER.open(self.registry()) {
+            scan_key("HKCU", &key, &mut snapshot);
         }
         snapshot
+    }
+
+    /// Like `snapshot`, but the same for every machine and every run that led to
+    /// the same state.
+    pub fn portable_snapshot(&self) -> Snapshot {
+        let mut snapshot = self.snapshot();
+        let mut replace = vec![(self.root.to_str().unwrap().to_string(), "ROOT")];
+        replace.push((replace[0].0.replace('\\', "\\\\"), "ROOT"));
+        if let Some(receipt) = snapshot.get_mut(&format!("state/{ID}/receipt.json")) {
+            let mut json: Value = serde_json::from_str(receipt).unwrap();
+            replace.push((json["run"].as_str().unwrap().into(), "RUN"));
+            for item in json["system"].as_array_mut().unwrap() {
+                // Shortcuts contain times. The contents are in the snapshot anyway.
+                item["content"] = Value::Null;
+            }
+            *receipt = json.to_string();
+        }
+        let clean = |mut text: String| {
+            for (from, to) in &replace {
+                text = text.replace(from, to);
+            }
+            text
+        };
+        let entries = snapshot.into_iter().map(|(path, contents)| {
+            let shortcut = path.ends_with(".lnk");
+            let contents = if shortcut { "" } else { &contents };
+            (clean(path), clean(contents.into()))
+        });
+        entries.collect()
+    }
+}
+
+#[cfg(windows)]
+impl Drop for Machine {
+    fn drop(&mut self) {
+        if self.owned.is_some() {
+            let _ = windows_registry::CURRENT_USER.remove_tree(self.registry());
+        }
+    }
+}
+
+#[cfg(windows)]
+fn scan_key(path: &str, key: &windows_registry::Key, snapshot: &mut Snapshot) {
+    snapshot.insert(format!("{path}/"), String::new());
+    for (name, value) in key.values().unwrap() {
+        let text = String::try_from(value.clone()).unwrap_or_else(|_| format!("{value:?}"));
+        snapshot.insert(format!("{path}/{name}"), text);
+    }
+    for name in key.keys().unwrap() {
+        scan_key(
+            &format!("{path}/{name}"),
+            &key.open(&name).unwrap(),
+            snapshot,
+        );
     }
 }
 
@@ -173,6 +280,7 @@ pub fn v1_files() -> Files {
         ("lib/", ""),
         ("lib/old.txt", "only in one"),
         ("empty/", ""),
+        (UNINSTALLER, "uninstaller of one"),
     ];
     if cfg!(unix) {
         files.push(("lib/link", "->../app.txt"));
@@ -186,6 +294,7 @@ pub fn v2_files() -> Files {
         ("run.sh", "echo two"),
         ("lib/", ""),
         ("lib/new.txt", "only in two"),
+        (UNINSTALLER, "uninstaller of two"),
     ])
 }
 
@@ -210,7 +319,8 @@ fn scan(root: &Path, dir: &Path, snapshot: &mut Snapshot) {
             snapshot.insert(format!("{name}/"), String::new());
             scan(root, &path, snapshot);
         } else if metadata.is_file() && !name.ends_with("/lock") {
-            let mut contents = fs::read_to_string(&path).unwrap();
+            let bytes = fs::read(&path).unwrap();
+            let mut contents = String::from_utf8(bytes).unwrap_or_else(|e| format!("{e:?}"));
             if is_executable(&metadata) {
                 contents.insert_str(0, "(executable) ");
             }
@@ -241,7 +351,7 @@ pub fn expected(files: &Files) -> Snapshot {
         };
         (path.to_string(), format!("{mark}{contents}"))
     };
-    files.0.iter().map(entry).collect()
+    files.app().map(entry).collect()
 }
 
 /// Does something at the nth point where a run can be cancelled.

@@ -6,6 +6,7 @@ use semver::Version;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use crate::system::SystemItem;
 use crate::{Error, Result, files};
 
 /// What is installed. It is written last, so having one means the installation
@@ -19,6 +20,12 @@ pub struct Receipt {
     pub actions: Vec<ActionRecord>,
     /// Actions of earlier versions that still have to be reverted.
     pub retired: Vec<ActionRecord>,
+    /// What was written to the rest of the system, such as shortcuts.
+    pub(crate) system: Vec<SystemItem>,
+    /// The shortcuts the user did not want.
+    #[cfg(windows)]
+    #[serde(default)]
+    pub declined_shortcuts: Vec<crate::os::windows::Shortcut>,
     /// Directories the installer created above `install_dir`, outermost first.
     pub parents: Vec<PathBuf>,
     /// Identifies the run that wrote this receipt.

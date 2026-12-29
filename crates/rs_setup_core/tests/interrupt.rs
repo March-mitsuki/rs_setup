@@ -43,20 +43,12 @@ fn start(run: &str, machine: &Machine, observer: &mut dyn Observer) -> Result<()
     setup.plan(&Options::default())?.execute(observer).map(drop)
 }
 
-/// Receipts hold absolute paths, which differ between temporary directories.
-fn relative(snapshot: Snapshot, root: &Path) -> Snapshot {
-    let root = root.to_str().unwrap().replace('\\', "\\\\");
-    let clean = |(path, contents): (String, String)| (path, contents.replace(&root, ""));
-    snapshot.into_iter().map(clean).collect()
-}
-
 #[test]
 fn cancelling_at_any_point_restores_the_previous_state() {
     for run in RUNS {
         let mut cancelled = 0;
         for n in 1.. {
-            let root = tempfile::tempdir().unwrap();
-            let machine = Machine::new(root.path());
+            let machine = Machine::new();
             prepare(run, &machine);
             let before = machine.snapshot();
             let mut observer = At::new(n, || true);
@@ -88,9 +80,7 @@ fn child() {
     };
     let run = env::var("RS_SETUP_TEST_RUN").unwrap();
     let n = env::var("RS_SETUP_TEST_KILL_AT").unwrap().parse().unwrap();
-    let machine = Machine {
-        root: root.clone().into(),
-    };
+    let machine = Machine::borrow(root.into());
     let mut observer = At::new(n, || std::process::exit(KILLED));
     match run.strip_prefix("recover ") {
         Some(run) => drop(setup_for(run, &machine).recover(&mut observer).unwrap()),
@@ -116,11 +106,10 @@ fn kill_at(run: &str, root: &Path, n: usize) -> bool {
 fn killing(run: &str) {
     let mut killed = 0;
     for n in 1.. {
-        let root = tempfile::tempdir().unwrap();
-        let machine = Machine::new(root.path());
+        let machine = Machine::new();
         prepare(run, &machine);
         let before = machine.snapshot();
-        if !kill_at(run, root.path(), n) {
+        if !kill_at(run, &machine.root, n) {
             break;
         }
         killed += 1;
@@ -148,16 +137,15 @@ fn check(run: &str, machine: &Machine, before: &Snapshot, at: &str) {
     if now == *before {
         return;
     }
-    assert_eq!(relative(now, &machine.root), finished(run), "{at}");
+    assert_eq!(machine.portable_snapshot(), finished(run), "{at}");
 }
 
 /// The machine after an undisturbed run.
 fn finished(run: &str) -> Snapshot {
-    let root = tempfile::tempdir().unwrap();
-    let machine = Machine::new(root.path());
+    let machine = Machine::new();
     prepare(run, &machine);
     start(run, &machine, &mut Silent).unwrap();
-    relative(machine.snapshot(), root.path())
+    machine.portable_snapshot()
 }
 
 #[test]
@@ -186,12 +174,11 @@ fn recovering_can_be_killed_too() {
         for n in 1.. {
             let mut reached = false;
             for m in 1.. {
-                let root = tempfile::tempdir().unwrap();
-                let machine = Machine::new(root.path());
+                let machine = Machine::new();
                 prepare(run, &machine);
                 let before = machine.snapshot();
-                reached = kill_at(run, root.path(), n);
-                if !reached || !kill_at(&format!("recover {run}"), root.path(), m) {
+                reached = kill_at(run, &machine.root, n);
+                if !reached || !kill_at(&format!("recover {run}"), &machine.root, m) {
                     break;
                 }
                 setup_for(run, &machine).recover(&mut Silent).unwrap();

@@ -65,7 +65,11 @@ impl Drop for Lock {
         if only_lock {
             let _ = fs::remove_file(self.dir.join(NAME));
         }
-        drop(self.file.take());
+        if let Some(file) = self.file.take() {
+            // Closing it is not enough while a process we just started still has
+            // a copy of the handle.
+            let _ = file.unlock();
+        }
         if only_lock {
             let _ = fs::remove_dir(&self.dir);
             let _ = self.dir.parent().map(fs::remove_dir);

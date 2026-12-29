@@ -4,7 +4,8 @@ use std::path::PathBuf;
 pub trait Observer {
     fn on_event(&mut self, event: Event);
 
-    /// Called when the install directory cannot be replaced or removed.
+    /// Called when the install directory cannot be replaced or removed, or when
+    /// the app is still running.
     fn on_blocked(&mut self, blocked: &Blocked) -> Decision;
 
     /// Called before and after every change. Returning `true` stops the run and

@@ -3,11 +3,11 @@ use std::path::{Path, PathBuf};
 
 use semver::Version;
 
-use crate::cli::Args;
+use crate::cli::{Args, Log, Logged};
 use crate::lock::Lock;
 use crate::{
     Action, Conflict, Definition, Error, Locations, Observer, Payload, Plan, PlanKind, Receipt,
-    Result, engine, files,
+    Result, engine, files, os,
 };
 
 /// An app's installer: its [`Definition`] together with its [`Payload`].
@@ -51,6 +51,10 @@ pub struct Options {
     pub replace_unknown: bool,
     /// Agree to replace a newer version.
     pub allow_downgrade: bool,
+    /// Which of the shortcuts in the definition to create. `None` creates all of
+    /// them, except those the user declined last time.
+    #[cfg(windows)]
+    pub shortcuts: Option<Vec<crate::os::windows::Shortcut>>,
 }
 
 impl Setup {
@@ -76,6 +80,18 @@ impl Setup {
             payload,
             locations,
         })
+    }
+
+    /// Whether this is the uninstaller left behind by an installation. It has no
+    /// files to install.
+    pub fn uninstall_only(&self) -> bool {
+        self.payload.manifest.uninstall_only
+    }
+
+    /// The shortcuts in the definition.
+    #[cfg(windows)]
+    pub fn shortcuts(&self) -> &[crate::os::windows::Shortcut] {
+        &self.definition.windows.shortcuts
     }
 
     pub fn name(&self) -> &str {
@@ -130,6 +146,9 @@ impl Setup {
     }
 
     pub fn plan(&self, options: &Options) -> Result<Plan<'_>> {
+        if self.uninstall_only() {
+            return Err(Error::UninstallOnly);
+        }
         let previous = self.receipt()?;
         if let Some(previous) = &previous {
             self.check_actions(previous)?;
@@ -193,15 +212,48 @@ impl Setup {
 
     /// Does what the command line asks for, without a window.
     pub fn run(&self, args: &Args, observer: &mut dyn Observer) -> Result<()> {
-        if args.wait_pid.is_some() || args.relaunch || args.log.is_some() {
-            return Err(Error::NotImplemented("--wait-pid, --relaunch and --log"));
+        let mut log = args.log.as_deref().map(Log::open).transpose()?;
+        if let Some(log) = &mut log {
+            log.start(self);
         }
+        let mut observer = Logged {
+            log: log.as_mut(),
+            inner: observer,
+        };
+        let result = self.run_with(args, &mut observer);
+        if let Some(log) = &mut log {
+            log.finish(&result);
+        }
+        result
+    }
+
+    fn run_with(&self, args: &Args, observer: &mut dyn Observer) -> Result<()> {
+        args.wait()?;
         self.recover(observer)?;
-        if args.uninstall {
+        if args.uninstall || self.uninstall_only() {
             return self.uninstall(observer);
         }
-        self.plan(&args.options())?.execute(observer)?;
-        Ok(())
+        let plan = self.plan(&args.options());
+        let result = plan.and_then(|plan| plan.execute(observer));
+        // The app may have quit to be updated, so bring it back even if that failed.
+        if args.relaunch && (result.is_ok() || self.detect()?.receipt().is_some()) {
+            let launched = self.launch();
+            result?;
+            return launched;
+        }
+        result.map(drop)
+    }
+
+    /// Whether [`launch`](Self::launch) knows what to start.
+    pub fn can_launch(&self) -> bool {
+        cfg!(target_os = "macos") || self.definition.executable.is_some()
+    }
+
+    /// Starts the installed app.
+    pub fn launch(&self) -> Result<()> {
+        let receipt = self.receipt()?.ok_or(Error::NotInstalled)?;
+        let dir = &receipt.install_dir;
+        os::current::launch(&self.definition, dir).map_err(Error::io(dir))
     }
 
     /// The receipt, even if the install directory is gone. Its actions still
@@ -217,8 +269,24 @@ impl Setup {
         Lock::acquire(&self.state_dir())
     }
 
-    fn state_dir(&self) -> PathBuf {
+    pub(crate) fn state_dir(&self) -> PathBuf {
         self.locations.state.join(&self.definition.id)
+    }
+
+    /// Every run has its own, so that an upgrade does not have to replace one.
+    pub(crate) fn uninstaller_path(&self, run: &str) -> PathBuf {
+        let suffix = std::env::consts::EXE_SUFFIX;
+        self.state_dir().join(format!("uninstall_{run}{suffix}"))
+    }
+
+    pub(crate) fn uninstallers(&self) -> Vec<PathBuf> {
+        let entries = std::fs::read_dir(self.state_dir()).into_iter().flatten();
+        let paths = entries.flatten().map(|entry| entry.path());
+        let ours = |path: &PathBuf| {
+            let name = path.file_name().and_then(|name| name.to_str());
+            name.is_some_and(|name| name.starts_with("uninstall_"))
+        };
+        paths.filter(ours).collect()
     }
 
     pub(crate) fn receipt_path(&self) -> PathBuf {

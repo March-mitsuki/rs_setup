@@ -8,8 +8,14 @@ use crate::{EntryKind, Error, Event, Observer, Payload, RelPath, Result};
 
 const CHUNK: usize = 256 * 1024;
 
-/// Writes the payload into the new directory `root`, checking every hash.
-pub(crate) fn unpack(payload: &Payload, root: &Path, observer: &mut dyn Observer) -> Result<()> {
+/// Writes the payload into the new directory `root` and the uninstaller to its
+/// own place, checking every hash.
+pub(crate) fn unpack(
+    payload: &Payload,
+    root: &Path,
+    uninstaller: &Path,
+    observer: &mut dyn Observer,
+) -> Result<()> {
     let manifest = &payload.manifest;
     fs::create_dir(root).map_err(Error::io(root))?;
     for entry in &manifest.entries {
@@ -22,12 +28,12 @@ pub(crate) fn unpack(payload: &Payload, root: &Path, observer: &mut dyn Observer
     let total = manifest.size();
     let mut done = 0;
     let mut buffer = vec![0; CHUNK];
-    let is_file = |kind: &EntryKind| matches!(kind, EntryKind::File { .. });
-    let mut expected = manifest.entries.iter().filter(|entry| is_file(&entry.kind));
+    let mut expected = manifest.files().peekable();
     payload.source.read(manifest, &mut |entry, contents| {
         if expected.next() != Some(entry) {
             return Err(damaged(&entry.path, "is out of order"));
         }
+        let last = expected.peek().is_none();
         let EntryKind::File {
             size,
             sha256,
@@ -36,7 +42,11 @@ pub(crate) fn unpack(payload: &Payload, root: &Path, observer: &mut dyn Observer
         else {
             return Err(damaged(&entry.path, "is not a file"));
         };
-        let path = entry.path.under(root);
+        let path = if last && manifest.uninstaller.is_some() {
+            uninstaller.to_path_buf()
+        } else {
+            entry.path.under(root)
+        };
         observer.on_event(Event::File(path.clone()));
         let mut file = create(&path, *executable).map_err(Error::io(&path))?;
         let mut hasher = Sha256::new();
