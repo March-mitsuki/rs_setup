@@ -28,6 +28,9 @@
 //! # }
 //! ```
 
+use std::io::IsTerminal;
+use std::process::ExitCode;
+
 pub mod pages;
 mod run;
 mod strings;
@@ -40,12 +43,37 @@ pub use run::Run;
 pub use strings::Strings;
 pub use wizard::{PageCx, Summary, Wizard};
 
+/// Parses the command line into [`cli::Args`](rs_setup_core::cli::Args) or an
+/// app's own type. Call it first thing in `main`.
+///
+/// If the arguments are wrong, this shows a native dialog, because an installer
+/// on Windows usually has no terminal. `--help` is shown the same way unless
+/// there is a terminal. Either way `main` should return the exit code.
+pub fn parse_args<T: clap::Parser>(title: &str) -> Result<T, ExitCode> {
+    T::try_parse().map_err(|error| {
+        // Without a terminal this may fail, which is what the dialog is for.
+        let _ = error.print();
+        if error.use_stderr() {
+            show_error(title, error);
+            return ExitCode::FAILURE;
+        }
+        if !std::io::stdout().is_terminal() {
+            show(rfd::MessageLevel::Info, title, error);
+        }
+        ExitCode::SUCCESS
+    })
+}
+
 /// Shows an error in a native dialog, for when there is no window. Call it from
 /// the main thread.
 pub fn show_error(title: &str, error: impl std::fmt::Display) {
+    show(rfd::MessageLevel::Error, title, error);
+}
+
+fn show(level: rfd::MessageLevel, title: &str, text: impl std::fmt::Display) {
     rfd::MessageDialog::new()
-        .set_level(rfd::MessageLevel::Error)
+        .set_level(level)
         .set_title(title)
-        .set_description(error.to_string())
+        .set_description(text.to_string())
         .show();
 }

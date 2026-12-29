@@ -4,6 +4,7 @@ mod common;
 
 use std::fs;
 
+use clap::Parser;
 use common::*;
 use rs_setup_core::*;
 use serde_json::Value;
@@ -500,8 +501,8 @@ fn waits_for_the_app_that_started_the_update() {
     command.args(["--exact", "app", "--ignored"]);
     command.env("RS_SETUP_TEST_APP", "1");
     let mut app = command.spawn().unwrap();
-    let args = ["--wait-pid".into(), app.id().to_string()];
-    let args = cli::Args::parse(args).unwrap();
+    let args = ["setup".into(), "--wait-pid".into(), app.id().to_string()];
+    let args = cli::Args::try_parse_from(args).unwrap();
 
     let closing = std::thread::spawn(move || {
         std::thread::sleep(std::time::Duration::from_millis(300));
@@ -520,12 +521,12 @@ fn waits_for_the_app_that_started_the_update() {
 fn a_log_tells_what_happened() {
     let machine = Machine::new();
     let path = machine.root.join("log");
-    let log = ["--silent", "--log", path.to_str().unwrap()];
+    let log = ["setup", "--silent", "--log", path.to_str().unwrap()];
     machine
         .v1()
-        .run(&cli::Args::parse(log).unwrap(), &mut Silent)
+        .run(&cli::Args::try_parse_from(log).unwrap(), &mut Silent)
         .unwrap();
-    let uninstall = cli::Args::parse(log.into_iter().chain(["--uninstall"])).unwrap();
+    let uninstall = cli::Args::try_parse_from(log.into_iter().chain(["--uninstall"])).unwrap();
     machine.v1().run(&uninstall, &mut Silent).unwrap();
     assert!(machine.v1().run(&uninstall, &mut Silent).is_err());
 

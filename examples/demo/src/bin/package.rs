@@ -5,31 +5,32 @@
 //! ```
 //!
 //! This makes `target/package/rs_setup_demo_setup.exe` on Windows and
-//! `target/package/rs_setup_demo.dmg` on macOS. `--version` and `--output`
-//! change the version and the file.
+//! `target/package/rs_setup_demo.dmg` on macOS. `--help` lists the options.
 
 use std::error::Error;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use lexopt::{Arg, Parser, ValueExt};
+use clap::Parser;
 use rs_setup_bundle::Bundle;
 use semver::Version;
 
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
 
+/// Builds and packs the demo
+#[derive(Parser)]
+struct Args {
+    /// The version the installer says it installs
+    #[arg(long, default_value = env!("CARGO_PKG_VERSION"))]
+    version: Version,
+    /// The file to write, instead of one in `target/package`
+    #[arg(long, value_name = "PATH")]
+    output: Option<PathBuf>,
+}
+
 fn main() -> Result<()> {
-    let mut version = Version::parse(env!("CARGO_PKG_VERSION"))?;
-    let mut output = None;
-    let mut parser = Parser::from_env();
-    while let Some(arg) = parser.next()? {
-        match arg {
-            Arg::Long("version") => version = parser.value()?.parse()?,
-            Arg::Long("output") => output = Some(PathBuf::from(parser.value()?)),
-            _ => return Err(arg.unexpected().into()),
-        }
-    }
+    let Args { version, output } = Args::parse();
 
     let cargo = std::env::var_os("CARGO").unwrap_or("cargo".into());
     let mut build = Command::new(cargo);

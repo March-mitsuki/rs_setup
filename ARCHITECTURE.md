@@ -111,6 +111,8 @@ Checking for and downloading updates is up to the app. Once it has downloaded a 
 setup.exe --silent --wait-pid <pid> --relaunch
 ```
 
+The command line is parsed with clap, and `--help` lists all options. An app can add its own by putting `cli::Args` into its own type with `#[command(flatten)]`. An installer on Windows usually has no terminal, so the shell's `parse_args` shows errors and help in a native dialog.
+
 On Linux, `rs_setup_bundle` will later produce a `.deb` and leave the files to dpkg.
 
 ## Testing

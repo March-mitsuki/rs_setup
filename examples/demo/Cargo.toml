@@ -19,8 +19,8 @@ name = "demo_app"
 name = "package"
 
 [dependencies]
+clap.workspace = true
 directories.workspace = true
-lexopt.workspace = true
 rs_setup = { workspace = true, features = ["shell"] }
 rs_setup_bundle.workspace = true
 semver.workspace = true

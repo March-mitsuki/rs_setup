@@ -3,6 +3,7 @@
 use std::fs;
 use std::path::PathBuf;
 
+use clap::Parser;
 use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT, Queryable};
 use rs_setup_core::cli::Args;
@@ -42,7 +43,7 @@ impl Machine {
 
     fn window(&self, version: &str, args: &[&str]) -> Harness<'static> {
         let mut wizard = Wizard::new(self.setup(version), ())
-            .args(Args::parse(args).unwrap())
+            .args(Args::try_parse_from(["setup"].iter().chain(args)).unwrap())
             .strings(Strings::EN)
             .page(pages::welcome)
             .page(pages::location)

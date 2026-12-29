@@ -7,8 +7,8 @@ license.workspace = true
 repository.workspace = true
 
 [dependencies]
+clap.workspace = true
 directories.workspace = true
-lexopt.workspace = true
 ruzstd.workspace = true
 same-file.workspace = true
 semver.workspace = true

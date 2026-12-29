@@ -111,6 +111,8 @@ Receipt、Journal 和卸载程序不在安装目录里，而在 `Locations::stat
 setup.exe --silent --wait-pid <pid> --relaunch
 ```
 
+命令行用 clap 解析，`--help` 会列出全部参数。应用可以把 `cli::Args` 用 `#[command(flatten)]` 合并进自己的类型，加上自己的参数。Windows 上的安装器通常没有终端，所以外壳的 `parse_args` 用原生对话框显示错误和帮助。
+
 Linux 以后由 `rs_setup_bundle` 生成 `.deb`，文件交给 dpkg 管理。
 
 ## 测试

@@ -1,70 +1,71 @@
 //! The command line every installer understands. App updaters and CI use it to
 //! run an installer unattended.
+//!
+//! [`Args`] is a [`clap::Parser`], so an app can add options of its own:
+//!
+//! ```
+//! use clap::Parser;
+//!
+//! #[derive(Parser)]
+//! struct MyArgs {
+//!     #[command(flatten)]
+//!     setup: rs_setup_core::cli::Args,
+//!     /// Which updates to get
+//!     #[arg(long)]
+//!     channel: Option<String>,
+//! }
+//!
+//! let args = MyArgs::try_parse_from(["setup", "--silent", "--channel", "beta"])?;
+//! assert!(args.setup.silent);
+//! # Ok::<(), clap::Error>(())
+//! ```
+//!
+//! Use `try_parse`, not `parse`. The latter prints errors and exits, but an
+//! installer on Windows usually has no terminal to print to. The shell's
+//! `parse_args` shows them in a dialog.
 
-use std::ffi::OsString;
 use std::fmt::Display;
 use std::fs::{File, OpenOptions};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use lexopt::{Arg, Parser, ValueExt};
-
 use crate::{Blocked, Decision, Error, Event, Observer, Options, Setup, os};
 
 /// How long `--wait-pid` waits before it gives up.
 const WAIT: Duration = Duration::from_secs(60);
 
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, clap::Parser)]
+#[command(name = "setup", args_override_self = true)]
 #[non_exhaustive]
 pub struct Args {
-    /// `--silent`: show no window and ask no questions.
+    /// Show no window and ask no questions
+    #[arg(long)]
     pub silent: bool,
-    /// `--uninstall`
+    /// Uninstall the app
+    #[arg(long)]
     pub uninstall: bool,
-    /// `--dir <path>`: the app's own directory, all of which will be replaced.
+    /// The app's own directory, all of which will be replaced
+    #[arg(long, value_name = "PATH")]
     pub dir: Option<PathBuf>,
-    /// `--replace-unknown`: see [`Options::replace_unknown`].
+    /// Replace the directory even if it holds something else
+    #[arg(long)]
     pub replace_unknown: bool,
-    /// `--allow-downgrade`: see [`Options::allow_downgrade`].
+    /// Replace a newer version
+    #[arg(long)]
     pub allow_downgrade: bool,
-    /// `--wait-pid <pid>`: let this process exit before changing anything.
+    /// Let this process exit before changing anything
+    #[arg(long, value_name = "PID")]
     pub wait_pid: Option<u32>,
-    /// `--relaunch`: start the app when done, even if it could not be upgraded.
+    /// Start the app when done, even if it could not be upgraded
+    #[arg(long)]
     pub relaunch: bool,
-    /// `--log <path>`: append to this file what happens.
+    /// Append to this file what happens
+    #[arg(long, value_name = "PATH")]
     pub log: Option<PathBuf>,
 }
 
 impl Args {
-    pub fn from_env() -> Result<Self, lexopt::Error> {
-        Self::parse(std::env::args_os().skip(1))
-    }
-
-    pub fn parse<I>(args: I) -> Result<Self, lexopt::Error>
-    where
-        I: IntoIterator,
-        I::Item: Into<OsString>,
-    {
-        let mut parsed = Self::default();
-        let args: Vec<OsString> = args.into_iter().map(Into::into).collect();
-        let mut parser = Parser::from_args(args);
-        while let Some(arg) = parser.next()? {
-            match arg {
-                Arg::Long("silent") => parsed.silent = true,
-                Arg::Long("uninstall") => parsed.uninstall = true,
-                Arg::Long("dir") => parsed.dir = Some(parser.value()?.into()),
-                Arg::Long("replace-unknown") => parsed.replace_unknown = true,
-                Arg::Long("allow-downgrade") => parsed.allow_downgrade = true,
-                Arg::Long("wait-pid") => parsed.wait_pid = Some(parser.value()?.parse()?),
-                Arg::Long("relaunch") => parsed.relaunch = true,
-                Arg::Long("log") => parsed.log = Some(parser.value()?.into()),
-                _ => return Err(arg.unexpected()),
-            }
-        }
-        Ok(parsed)
-    }
-
     pub fn options(&self) -> Options {
         let absolute = |dir: &PathBuf| std::path::absolute(dir).unwrap_or_else(|_| dir.clone());
         Options {
@@ -167,18 +168,61 @@ impl Observer for Logged<'_> {
 
 #[cfg(test)]
 mod tests {
+    use clap::{CommandFactory, Parser};
+
     use super::*;
+
+    fn parse(args: &[&str]) -> Result<Args, clap::Error> {
+        Args::try_parse_from(["setup"].iter().chain(args))
+    }
+
+    #[test]
+    fn the_command_is_valid() {
+        Args::command().debug_assert();
+    }
 
     #[test]
     fn parses_what_an_updater_passes() {
-        let args = Args::parse(["--silent", "--wait-pid", "42", "--relaunch"]).unwrap();
+        let args = parse(&["--silent", "--wait-pid", "42", "--relaunch"]).unwrap();
         assert!(args.silent && args.relaunch && !args.uninstall);
         assert_eq!(args.wait_pid, Some(42));
     }
 
     #[test]
+    fn the_last_of_repeated_arguments_counts() {
+        let args = parse(&["--silent", "--dir", "a", "--silent", "--dir=b"]).unwrap();
+        assert!(args.silent);
+        assert_eq!(args.dir, Some("b".into()));
+    }
+
+    #[test]
     fn rejects_unknown_arguments() {
-        assert!(Args::parse(["--slient"]).is_err());
-        assert!(Args::parse(["--dir"]).is_err());
+        for args in [&["--slient"][..], &["--dir"], &["file"]] {
+            let error = parse(args).unwrap_err();
+            assert!(error.use_stderr(), "{error}");
+        }
+    }
+
+    #[test]
+    fn an_app_can_add_its_own() {
+        /// The app's own description
+        #[derive(Parser)]
+        #[command(name = "own")]
+        struct Own {
+            #[command(flatten)]
+            setup: Args,
+            #[arg(long)]
+            channel: Option<String>,
+        }
+        let own = Own::try_parse_from(["own", "--channel", "beta", "--silent"]).unwrap();
+        assert!(own.setup.silent);
+        assert_eq!(own.channel.as_deref(), Some("beta"));
+
+        let help = Own::try_parse_from(["own", "--help"]).err().unwrap();
+        assert!(!help.use_stderr());
+        let help = help.to_string();
+        assert!(help.starts_with("The app's own description"), "{help}");
+        assert!(help.contains("Usage: own"), "{help}");
+        assert!(help.contains("--wait-pid <PID>"), "{help}");
     }
 }

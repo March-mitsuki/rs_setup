@@ -14,12 +14,20 @@ rs_setup_core = { version = "0.1.0", path = "crates/rs_setup_core" }
 rs_setup_shell = { version = "0.1.0", path = "crates/rs_setup_shell" }
 rs_setup_bundle = { version = "0.1.0", path = "crates/rs_setup_bundle" }
 
+# Without colors, which an installer has no terminal for.
+clap = { version = "4", default-features = false, features = [
+    "derive",
+    "error-context",
+    "help",
+    "std",
+    "suggestions",
+    "usage",
+] }
 directories = "6"
 eframe = "0.38"
 egui = "0.38"
 egui_component = "0.7"
 egui_kittest = "0.38"
-lexopt = "0.3"
 libc = "0.2"
 plist = "1"
 rfd = "0.18"

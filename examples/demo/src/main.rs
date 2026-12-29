@@ -11,7 +11,7 @@ use std::process::ExitCode;
 
 use rs_setup::cli::Args;
 use rs_setup::shell::egui_component::components::checkbox::Checkbox;
-use rs_setup::shell::{PageCx, Wizard, egui, pages, show_error};
+use rs_setup::shell::{PageCx, Wizard, egui, pages, parse_args, show_error};
 use rs_setup::{Definition, DirSource, Locations, Payload, RelPath, Setup, Silent};
 
 const ID: &str = "com.example.demo";
@@ -23,9 +23,12 @@ struct Choices {
 }
 
 fn main() -> ExitCode {
-    let args = Args::from_env();
-    let silent = args.as_ref().is_ok_and(|args| args.silent);
-    match args.map_err(Into::into).and_then(run) {
+    let args: Args = match parse_args(NAME) {
+        Ok(args) => args,
+        Err(code) => return code,
+    };
+    let silent = args.silent;
+    match run(args) {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
             eprintln!("{error}");
