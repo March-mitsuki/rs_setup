@@ -1,3 +1,6 @@
+use std::collections::HashSet;
+use std::path::PathBuf;
+
 use crate::{Action, Error, RelPath, Result};
 
 /// What is being installed, apart from its files.
@@ -11,7 +14,9 @@ pub struct Definition {
     pub(crate) publisher: Option<String>,
     pub(crate) executable: Option<RelPath>,
     pub(crate) url_schemes: Vec<String>,
+    pub(crate) default_install_dir: Option<PathBuf>,
     pub(crate) actions: Vec<Box<dyn Action>>,
+    pub(crate) retired: Vec<Box<dyn Action>>,
     #[cfg(windows)]
     pub(crate) windows: crate::os::windows::Settings,
 }
@@ -26,7 +31,9 @@ impl Definition {
             publisher: None,
             executable: None,
             url_schemes: Vec::new(),
+            default_install_dir: None,
             actions: Vec::new(),
+            retired: Vec::new(),
             #[cfg(windows)]
             windows: Default::default(),
         }
@@ -37,7 +44,8 @@ impl Definition {
         self
     }
 
-    /// What to start after installing: an executable, or an `.app` on macOS.
+    /// What to start after installing, inside the install directory. On macOS
+    /// the app is opened as a bundle instead.
     pub fn executable(mut self, path: RelPath) -> Self {
         self.executable = Some(path);
         self
@@ -50,6 +58,13 @@ impl Definition {
         self
     }
 
+    /// Changes where the app is installed if the user picks nothing. This is the
+    /// app's own directory: all of it is replaced on every upgrade.
+    pub fn default_install_dir(mut self, dir: impl Into<PathBuf>) -> Self {
+        self.default_install_dir = Some(dir.into());
+        self
+    }
+
     /// Adds a step of your own. Actions run in the order they were added, after
     /// the files are in place, and are reverted in the opposite order.
     pub fn action(mut self, action: impl Action + 'static) -> Self {
@@ -57,15 +72,39 @@ impl Definition {
         self
     }
 
+    /// Keeps the code of an action earlier versions applied and this one does
+    /// not, so that upgrading can revert it.
+    pub fn retired_action(mut self, action: impl Action + 'static) -> Self {
+        self.retired.push(Box::new(action));
+        self
+    }
+
     pub(crate) fn validate(&self) -> Result<()> {
+        let invalid = |problem: String| Err(Error::InvalidDefinition(problem));
+
         // The id names a directory, so it has to be safe as one.
         let label =
             |s: &str| !s.is_empty() && s.chars().all(|c| c.is_ascii_alphanumeric() || c == '-');
-        if self.id.contains('.') && self.id.split('.').all(label) && RelPath::new(&*self.id).is_ok()
-        {
-            Ok(())
-        } else {
-            Err(Error::InvalidAppId(self.id.clone()))
+        let id = &self.id;
+        if !id.contains('.') || !id.split('.').all(label) || RelPath::new(&**id).is_err() {
+            return invalid(format!(
+                "{id:?} is not a reverse-DNS name like com.example.app"
+            ));
         }
+        for name in [Some(&self.name), self.publisher.as_ref()]
+            .into_iter()
+            .flatten()
+        {
+            if name.contains('/') || RelPath::new(&**name).is_err() {
+                return invalid(format!("{name:?} cannot be used as a directory name"));
+            }
+        }
+        let mut ids = HashSet::new();
+        for action in self.actions.iter().chain(&self.retired) {
+            if !ids.insert(action.id()) {
+                return invalid(format!("the action {:?} is there twice", action.id()));
+            }
+        }
+        Ok(())
     }
 }

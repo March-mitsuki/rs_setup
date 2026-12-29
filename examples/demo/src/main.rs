@@ -9,7 +9,7 @@ use std::path::Path;
 use rs_setup::cli::Args;
 use rs_setup::shell::egui_component::components::checkbox::Checkbox;
 use rs_setup::shell::{PageCx, Wizard, egui, pages};
-use rs_setup::{Definition, DirSource, Locations, Options, Payload, Setup, Silent};
+use rs_setup::{Definition, DirSource, Locations, Payload, Setup, Silent};
 
 const ID: &str = "com.example.demo";
 
@@ -30,20 +30,13 @@ fn main() -> Result<(), Box<dyn Error>> {
         Locations::new(root.join("sandbox/apps"), root.join("sandbox/state")),
     )?;
 
-    if args.uninstall {
-        setup.uninstall(&mut Silent)?;
-        return Ok(());
-    }
-
-    let mut options = Options::default();
-    options.install_dir = args.dir;
-    if args.silent {
-        setup.plan(&options)?.execute(&mut Silent)?;
+    if args.silent || args.uninstall {
+        setup.run(&args, &mut Silent)?;
         return Ok(());
     }
 
     Wizard::new(setup, Choices::default())
-        .options(options)
+        .options(args.options())
         .page(pages::welcome)
         .page(custom_page)
         .page(pages::progress)

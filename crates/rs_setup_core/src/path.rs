@@ -34,6 +34,22 @@ impl RelPath {
         path.extend(self.0.split('/'));
         path
     }
+
+    /// Whether a symlink at this path that points to `target` stays inside the
+    /// root all the way.
+    pub fn contains_link(&self, target: &str) -> bool {
+        let mut depth = self.0.split('/').count() - 1;
+        for component in target.split('/') {
+            match component {
+                "." => {}
+                ".." if depth > 0 => depth -= 1,
+                ".." => return false,
+                name if valid_component(name) => depth += 1,
+                _ => return false,
+            }
+        }
+        true
+    }
 }
 
 fn valid_component(name: &str) -> bool {
@@ -96,6 +112,24 @@ mod tests {
             "a ", "NUL", "con.txt", "COM1", "a\0b",
         ] {
             assert!(RelPath::new(path).is_err(), "{path:?}");
+        }
+    }
+
+    #[test]
+    fn links_stay_inside() {
+        let link = RelPath::new("a/b/link").unwrap();
+        for target in ["c", "../c", "../../c", "./c/d", "../b/../../c"] {
+            assert!(link.contains_link(target), "{target}");
+        }
+        for target in [
+            "",
+            "/c",
+            "../../../c",
+            "../../../a/c",
+            "c//d",
+            r"..\..\..\c",
+        ] {
+            assert!(!link.contains_link(target), "{target:?}");
         }
     }
 

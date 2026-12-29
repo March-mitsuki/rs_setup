@@ -5,16 +5,18 @@
 //! attaching it to `setup.exe`, building the macOS installer app and `.dmg`,
 //! and calling the project's own signing step in between.
 
+use std::collections::HashSet;
 use std::fs::{self, File};
 use std::io::{self, Read};
-use std::path::{Component, Path};
+use std::path::Path;
 
 use rs_setup_core::{Entry, EntryKind, Manifest, RelPath};
 use semver::Version;
 use sha2::{Digest, Sha256};
 use walkdir::WalkDir;
 
-/// Lists everything in `root`, which mirrors the install directory.
+/// Lists everything in `root`, which becomes the install directory. On macOS
+/// that is the `.app` itself.
 pub fn scan(root: &Path, app_id: impl Into<String>, version: Version) -> io::Result<Manifest> {
     let mut entries = Vec::new();
     for item in WalkDir::new(root).min_depth(1).sort_by_file_name() {
@@ -24,6 +26,14 @@ pub fn scan(root: &Path, app_id: impl Into<String>, version: Version) -> io::Res
             path: portable(path)?,
             kind: kind(item.path(), path)?,
         });
+    }
+    // Most Windows and macOS disks would take these for the same file.
+    let mut names = HashSet::new();
+    for entry in &entries {
+        if !names.insert(entry.path.as_str().to_lowercase()) {
+            let path = Path::new(entry.path.as_str());
+            return Err(invalid(path, "differs from another path only in case"));
+        }
     }
     Ok(Manifest {
         app_id: app_id.into(),
@@ -44,12 +54,11 @@ fn kind(full: &Path, path: &Path) -> io::Result<EntryKind> {
         return Ok(EntryKind::Dir);
     }
     if metadata.is_symlink() {
-        let target = fs::read_link(full)?;
-        if escapes(path, &target) {
+        let target = fs::read_link(full)?.into_os_string().into_string();
+        let target = target.map_err(|_| invalid(path, "links to a non-Unicode path"))?;
+        if !portable(path)?.contains_link(&target) {
             return Err(invalid(path, "links to something outside the payload"));
         }
-        let target = target.into_os_string().into_string();
-        let target = target.map_err(|_| invalid(path, "links to a non-Unicode path"))?;
         return Ok(EntryKind::Symlink { target });
     }
     if !metadata.is_file() {
@@ -61,20 +70,6 @@ fn kind(full: &Path, path: &Path) -> io::Result<EntryKind> {
         sha256,
         executable: is_executable(&metadata),
     })
-}
-
-/// Whether following `target` from `link` leaves the payload at any point.
-fn escapes(link: &Path, target: &Path) -> bool {
-    let mut depth = link.components().count() - 1;
-    for part in target.components() {
-        match part {
-            Component::Normal(_) => depth += 1,
-            Component::CurDir => {}
-            Component::ParentDir if depth > 0 => depth -= 1,
-            _ => return true,
-        }
-    }
-    false
 }
 
 fn hash(mut file: impl Read) -> io::Result<(u64, String)> {

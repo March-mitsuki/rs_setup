@@ -1,65 +1,67 @@
-use std::collections::HashSet;
+use std::fmt;
 use std::path::PathBuf;
 
-use crate::{Entry, Error, Manifest, Observer, Receipt, RelPath, Result, Setup};
+use semver::Version;
+
+use crate::{Observer, Options, Receipt, Result, Setup, engine};
 
 /// What a run would change. Making a plan does not touch the system, so a UI
 /// can show it before asking the user to go ahead.
 #[derive(Debug)]
 pub struct Plan<'a> {
-    #[allow(dead_code)] // Used once `execute` is implemented.
     pub(crate) setup: &'a Setup,
+    pub(crate) options: Options,
+    pub(crate) previous: Option<Receipt>,
+    /// Whether there is anything at `install_dir`.
+    pub(crate) existed: bool,
+    pub kind: PlanKind,
+    /// All of this directory will be replaced.
     pub install_dir: PathBuf,
-    pub steps: Vec<Step>,
-    /// Total size of the files to write, in bytes.
+    /// Total size of the new files, in bytes. An upgrade needs this much more
+    /// space while it runs.
     pub size: u64,
+    /// What the user has to agree to first, through [`Options`]. A plan with
+    /// conflicts cannot be executed.
+    pub conflicts: Vec<Conflict>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PlanKind {
+    Install,
+    Upgrade,
+    /// Install the same version again.
+    Repair,
+    Downgrade,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
-pub enum Step {
-    /// Create or replace this entry. A file that already has the right content
-    /// is left alone, even if it is in use.
-    Write(Entry),
-    /// Revert an action the previous version applied and this one does not have.
-    RevertAction(String),
-    /// Run the action with this id.
-    ApplyAction(String),
-    /// Remove a path the previous version installed and this one does not have.
-    /// Directories are removed only if they are empty.
-    Remove(RelPath),
+pub enum Conflict {
+    /// There is something at the install directory that this installer did not
+    /// put there, and all of it would be deleted. See
+    /// [`Options::replace_unknown`].
+    UnknownDirectory(PathBuf),
+    /// This newer version is installed. See [`Options::allow_downgrade`].
+    Downgrade(Version),
+}
+
+impl fmt::Display for Conflict {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::UnknownDirectory(path) => write!(
+                f,
+                "{} was not created by this installer and is not empty",
+                path.display()
+            ),
+            Self::Downgrade(version) => write!(f, "the newer version {version} is installed"),
+        }
+    }
 }
 
 impl Plan<'_> {
-    /// Makes the changes. If a step fails, everything done so far is undone
+    /// Makes the changes. If anything fails, the previous state is restored
     /// before the error is returned.
     pub fn execute(&self, observer: &mut dyn Observer) -> Result<Receipt> {
-        let _ = observer;
-        Err(Error::NotImplemented("executing a plan"))
+        engine::install(self, observer)
     }
-}
-
-pub(crate) fn steps(
-    manifest: &Manifest,
-    actions: &[&str],
-    previous: Option<&Receipt>,
-) -> Vec<Step> {
-    let mut steps: Vec<_> = manifest.entries.iter().cloned().map(Step::Write).collect();
-
-    if let Some(previous) = previous {
-        let dropped = previous.actions.iter().rev();
-        let dropped = dropped.filter(|record| !actions.contains(&record.id.as_str()));
-        steps.extend(dropped.map(|record| Step::RevertAction(record.id.clone())));
-    }
-
-    steps.extend(actions.iter().map(|id| Step::ApplyAction(id.to_string())));
-
-    // Last, once nothing uses the old files any more, and children before parents.
-    if let Some(previous) = previous {
-        let kept: HashSet<_> = manifest.entries.iter().map(|entry| &entry.path).collect();
-        let stale = previous.paths.iter().rev();
-        let stale = stale.filter(|path| !kept.contains(path));
-        steps.extend(stale.cloned().map(Step::Remove));
-    }
-    steps
 }

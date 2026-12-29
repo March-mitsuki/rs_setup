@@ -46,6 +46,7 @@ impl Worker {
         thread::spawn(move || {
             // A panic must not leave the window waiting forever.
             let result = catch_unwind(AssertUnwindSafe(|| {
+                setup.recover(&mut observer)?;
                 setup.plan(&options)?.execute(&mut observer)
             }));
             let result = match result {

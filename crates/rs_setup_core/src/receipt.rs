@@ -4,32 +4,43 @@ use std::path::{Path, PathBuf};
 
 use semver::Version;
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 
-use crate::{Error, RelPath, Result};
+use crate::{Error, Result, files};
 
-/// What an installation put on the system. Upgrades and uninstalls remove only
-/// what is listed here, so files the app or its user created are safe.
+/// What is installed. It is written last, so having one means the installation
+/// succeeded.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Receipt {
     pub app_id: String,
     pub version: Version,
     pub install_dir: PathBuf,
-    /// Parents come before their children.
-    pub paths: Vec<RelPath>,
     /// In the order they were applied.
     pub actions: Vec<ActionRecord>,
+    /// Actions of earlier versions that still have to be reverted.
+    pub retired: Vec<ActionRecord>,
+    /// Directories the installer created above `install_dir`, outermost first.
+    pub parents: Vec<PathBuf>,
+    /// Identifies the run that wrote this receipt.
+    pub(crate) run: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ActionRecord {
     pub id: String,
-    /// What the action returned, for reverting it.
-    pub saved: serde_json::Value,
+    /// What the action returned.
+    pub saved: Value,
 }
 
 impl Receipt {
+    /// What the action with this id returned.
+    pub fn saved(&self, id: &str) -> Option<&Value> {
+        let mut records = self.actions.iter().chain(&self.retired);
+        records.find(|record| record.id == id).map(|r| &r.saved)
+    }
+
     /// Returns `None` if there is no receipt at `path`.
-    pub fn load(path: &Path) -> Result<Option<Self>> {
+    pub(crate) fn load(path: &Path) -> Result<Option<Self>> {
         let bytes = match fs::read(path) {
             Ok(bytes) => bytes,
             Err(e) if e.kind() == ErrorKind::NotFound => return Ok(None),
@@ -42,19 +53,22 @@ impl Receipt {
         Ok(Some(receipt))
     }
 
-    /// Replaces the receipt at `path` in one step, so a crash leaves either the
-    /// old one or the new one.
-    pub fn save(&self, path: &Path) -> Result<()> {
+    /// Replaces the receipt at `path` in one step, so being killed leaves either
+    /// the old one or the new one.
+    pub(crate) fn save(&self, path: &Path) -> Result<()> {
         let dir = path.parent().unwrap_or(Path::new("."));
-        fs::create_dir_all(dir).map_err(Error::io(dir))?;
         let json = serde_json::to_vec_pretty(self).map_err(|source| Error::Json {
             path: path.into(),
             source,
         })?;
-        let mut file = tempfile::NamedTempFile::new_in(dir).map_err(Error::io(dir))?;
-        file.write_all(&json).map_err(Error::io(path))?;
-        file.as_file().sync_all().map_err(Error::io(path))?;
-        file.persist(path).map_err(|e| Error::io(path)(e.error))?;
+        // A fixed name, so that a killed run leaves at most one and it is reused.
+        let temporary = path.with_extension("tmp");
+        let mut file = fs::File::create(&temporary).map_err(Error::io(&temporary))?;
+        let written = file.write_all(&json).and_then(|()| file.sync_all());
+        written.map_err(Error::io(&temporary))?;
+        drop(file);
+        fs::rename(&temporary, path).map_err(Error::io(path))?;
+        files::sync_dir(dir);
         Ok(())
     }
 }

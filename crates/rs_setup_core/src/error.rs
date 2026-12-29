@@ -1,5 +1,7 @@
 use std::path::PathBuf;
 
+use crate::Conflict;
+
 pub type Result<T, E = Error> = std::result::Result<T, E>;
 
 #[derive(Debug, thiserror::Error)]
@@ -17,17 +19,48 @@ pub enum Error {
     },
     #[error(transparent)]
     InvalidPath(#[from] crate::InvalidPath),
-    #[error("invalid app id {0:?}: use a reverse-DNS name such as com.example.app")]
-    InvalidAppId(String),
+    #[error("invalid definition: {0}")]
+    InvalidDefinition(String),
+    #[error("cannot install into {}", .0.display())]
+    InvalidInstallDir(PathBuf),
     #[error("the payload is for {found}, but this installer is for {expected}")]
     WrongApp { expected: String, found: String },
+    #[error("the payload is damaged: {0}")]
+    DamagedPayload(String),
     #[error("the user's home directory could not be found")]
     NoHomeDirectory,
-    #[error("the action {id:?} failed: {message}")]
-    Action { id: String, message: String },
+    #[error("the app is not installed")]
+    NotInstalled,
+    #[error("the app is already installed in {}", .0.display())]
+    InstalledElsewhere(PathBuf),
+    #[error("{0}")]
+    Conflict(Conflict),
+    #[error("another installer for this app is running")]
+    Busy,
+    /// Call [`Setup::recover`](crate::Setup::recover) first.
+    #[error("an earlier installation was interrupted")]
+    Interrupted,
+    #[error("the system changed after the plan was made")]
+    OutdatedPlan,
+    #[error("{} is in use", .0.display())]
+    InUse(PathBuf),
+    /// The installed version applied an action this installer knows nothing about.
+    #[error("no code to revert the action {0:?}; declare it as retired")]
+    UnknownAction(String),
+    #[error("the action {id:?} failed: {source}")]
+    Action {
+        id: String,
+        source: crate::ActionError,
+    },
     #[error("cancelled")]
     Cancelled,
-    /// Part of the agreed design that has no implementation yet.
+    /// The system is in between. [`Setup::recover`](crate::Setup::recover) tries again.
+    #[error("{cause}; undoing it failed too: {rollback}")]
+    RollbackFailed {
+        cause: Box<Error>,
+        rollback: Box<Error>,
+    },
+    /// Part of the design that has no implementation yet.
     #[error("not implemented yet: {0}")]
     NotImplemented(&'static str),
 }

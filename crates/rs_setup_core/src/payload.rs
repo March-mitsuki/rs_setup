@@ -13,7 +13,7 @@ use crate::{Error, RelPath, Result};
 pub struct Manifest {
     pub app_id: String,
     pub version: Version,
-    /// Parents come before their children.
+    /// Relative to the install directory. Parents come before their children.
     pub entries: Vec<Entry>,
 }
 
@@ -62,6 +62,7 @@ pub trait Source: fmt::Debug + Send + Sync {
     ) -> Result<()>;
 }
 
+/// An app's files. On macOS these are the contents of its `.app`.
 #[derive(Debug)]
 pub struct Payload {
     pub manifest: Manifest,

@@ -6,6 +6,8 @@ use std::path::PathBuf;
 
 use lexopt::{Arg, Parser, ValueExt};
 
+use crate::Options;
+
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct Args {
@@ -13,8 +15,12 @@ pub struct Args {
     pub silent: bool,
     /// `--uninstall`
     pub uninstall: bool,
-    /// `--dir <path>`
+    /// `--dir <path>`: the app's own directory, all of which will be replaced.
     pub dir: Option<PathBuf>,
+    /// `--replace-unknown`: see [`Options::replace_unknown`].
+    pub replace_unknown: bool,
+    /// `--allow-downgrade`: see [`Options::allow_downgrade`].
+    pub allow_downgrade: bool,
     /// `--wait-pid <pid>`: let this process exit before changing anything.
     pub wait_pid: Option<u32>,
     /// `--relaunch`: start the app when done.
@@ -41,6 +47,8 @@ impl Args {
                 Arg::Long("silent") => parsed.silent = true,
                 Arg::Long("uninstall") => parsed.uninstall = true,
                 Arg::Long("dir") => parsed.dir = Some(parser.value()?.into()),
+                Arg::Long("replace-unknown") => parsed.replace_unknown = true,
+                Arg::Long("allow-downgrade") => parsed.allow_downgrade = true,
                 Arg::Long("wait-pid") => parsed.wait_pid = Some(parser.value()?.parse()?),
                 Arg::Long("relaunch") => parsed.relaunch = true,
                 Arg::Long("log") => parsed.log = Some(parser.value()?.into()),
@@ -48,6 +56,15 @@ impl Args {
             }
         }
         Ok(parsed)
+    }
+
+    pub fn options(&self) -> Options {
+        let absolute = |dir: &PathBuf| std::path::absolute(dir).unwrap_or_else(|_| dir.clone());
+        Options {
+            install_dir: self.dir.as_ref().map(absolute),
+            replace_unknown: self.replace_unknown,
+            allow_downgrade: self.allow_downgrade,
+        }
     }
 }
 

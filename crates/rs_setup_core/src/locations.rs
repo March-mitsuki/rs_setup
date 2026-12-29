@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 
-use crate::{Definition, Error, Result};
+use crate::{Error, Result};
 
 /// Where the engine reads and writes. Tests point these at a temporary
 /// directory so that they never touch the real system.
@@ -30,20 +30,5 @@ impl Locations {
             local.to_path_buf()
         };
         Ok(Self::new(apps, local.join("rs_setup")))
-    }
-
-    /// On macOS the payload holds the `.app` itself, so it goes straight into
-    /// the applications directory. Elsewhere the app gets its own directory.
-    pub(crate) fn default_install_dir(&self, definition: &Definition) -> PathBuf {
-        if cfg!(target_os = "macos") {
-            return self.apps.clone();
-        }
-        let mut dir = self.apps.clone();
-        dir.extend(&definition.publisher);
-        dir.join(&definition.name)
-    }
-
-    pub(crate) fn receipt(&self, app_id: &str) -> PathBuf {
-        self.state.join(app_id).join("receipt.json")
     }
 }

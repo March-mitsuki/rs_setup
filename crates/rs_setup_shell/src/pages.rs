@@ -48,10 +48,6 @@ pub fn progress<S>(ui: &mut Ui, cx: &mut PageCx<'_, S>) {
                     let outline = ButtonStyle::builder()
                         .variant(ButtonVariant::Outline)
                         .build(ui);
-                    let later = Button::new(cx.strings.later).style(outline.clone());
-                    if ui.add(later).clicked() {
-                        cx.answer(Decision::Defer);
-                    }
                     let cancel = Button::new(cx.strings.cancel).style(outline);
                     if ui.add(cancel).clicked() {
                         cx.answer(Decision::Abort);
