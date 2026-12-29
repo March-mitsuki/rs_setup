@@ -152,8 +152,8 @@ cargo test -p demo --test packaged -- --ignored
 - [x] 从同一应用的 Inno Setup 版本迁移
 - [x] 用一个体积大、带自定义 `Action` 的应用走一遍
 
-进度和各阶段的验收标准见 [ROADMAP.zh.md](ROADMAP.zh.md)。
-
 ## 待验证
 
 - 虚拟机、远程桌面和旧显卡上能否打开窗口。打不开时要退到原生对话框。
+- macOS 上原生对话框的内容和外观。
+- macOS 上用正式证书签名并公证。目前只测过 ad-hoc 签名。

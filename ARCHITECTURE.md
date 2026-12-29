@@ -152,8 +152,8 @@ The file system is not mocked. Tests use temporary directories, passed in throug
 - [x] Migrating from an Inno Setup version of the same app works
 - [x] A large app with a custom `Action` goes through every step
 
-See [ROADMAP.md](ROADMAP.md) for the progress and what each goal has to meet.
-
 ## To be verified
 
 - Whether the window opens in virtual machines, over remote desktop and on old graphics cards. If it cannot, fall back to native dialogs.
+- How the native dialogs look on macOS.
+- Signing with a real certificate and notarizing on macOS. So far only ad-hoc signing has been tested.

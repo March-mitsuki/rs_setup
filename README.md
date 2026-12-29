@@ -5,7 +5,7 @@
 Build native installers in Rust: a transactional install engine with an optional ready-made shell.
 
 > **Early development.** Installing, upgrading, uninstalling and packaging work on Windows and macOS, but the API will still change and no released app has used it yet.
-> See [ARCHITECTURE.md](ARCHITECTURE.md) for the design and [ROADMAP.md](ROADMAP.md) for what works so far.
+> See [ARCHITECTURE.md](ARCHITECTURE.md) for the design.
 
 - **Your own UI, or none**: call `detect`, `plan` and `execute` yourself.
 - **The ready-made shell**: enable the `shell` feature and combine ready-made pages with functions that draw into an `egui::Ui`.
