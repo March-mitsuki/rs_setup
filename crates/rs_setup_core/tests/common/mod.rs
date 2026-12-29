@@ -130,10 +130,16 @@ impl Machine {
         // Outside the install directory, so it must survive everything.
         fs::create_dir(root.join("data")).unwrap();
         fs::write(root.join("data/settings"), "mine").unwrap();
-        Self {
+        let machine = Self {
             root,
             owned: Some(dir),
+        };
+        #[cfg(windows)]
+        for key in ["Classes", r"Microsoft\Windows\CurrentVersion\Uninstall"] {
+            let key = format!(r"{}\{key}", machine.registry());
+            windows_registry::CURRENT_USER.create(key).unwrap();
         }
+        machine
     }
 
     pub fn borrow(root: PathBuf) -> Self {

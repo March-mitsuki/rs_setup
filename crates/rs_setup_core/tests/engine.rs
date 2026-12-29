@@ -79,22 +79,16 @@ fn repairing_restores_damaged_files() {
 #[test]
 fn uninstalling_leaves_nothing() {
     let machine = Machine::new();
-    let clean = || {
-        let mut snapshot = machine.snapshot();
-        snapshot.retain(|path, _| !(path.starts_with("HKCU") && path.ends_with('/')));
-        snapshot
-    };
-    let before = clean();
+    let before = machine.snapshot();
     install(&machine.v1());
     install(&machine.v2());
     machine.v2().uninstall(&mut Silent).unwrap();
     // Including the parents and the state directory the installer created.
-    // Windows keeps the empty keys above those that were removed.
-    assert_eq!(clean(), before);
+    assert_eq!(machine.snapshot(), before);
 
     let again = machine.v2().uninstall(&mut Silent);
     assert!(matches!(again, Err(Error::NotInstalled)));
-    assert_eq!(clean(), before);
+    assert_eq!(machine.snapshot(), before);
 }
 
 #[test]

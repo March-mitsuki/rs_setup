@@ -5,6 +5,7 @@ use std::os::windows::ffi::{OsStrExt, OsStringExt};
 use std::os::windows::process::ExitStatusExt;
 use std::path::{Path, PathBuf};
 use std::process::{self, Command, ExitStatus};
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Duration;
 use std::{env, fs, io};
 
@@ -257,7 +258,10 @@ pub(crate) fn system_items(
 
 /// The contents of a shortcut file.
 fn link_to(executable: &Path) -> io::Result<Vec<u8>> {
-    let temporary = env::temp_dir().join(format!("rs_setup_{}.lnk", process::id()));
+    static COUNT: AtomicU32 = AtomicU32::new(0);
+    let unique = (process::id(), COUNT.fetch_add(1, Ordering::Relaxed));
+    let name = format!("rs_setup_{}_{}.lnk", unique.0, unique.1);
+    let temporary = env::temp_dir().join(name);
     let _com = Com::init();
     // SAFETY: COM is initialized and the strings outlive the calls.
     unsafe {

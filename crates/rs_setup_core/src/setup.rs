@@ -190,6 +190,8 @@ impl Setup {
         {
             return Err(Error::InvalidInstallDir(install_dir));
         }
+        // Shortcuts and registry entries want plain backslashes on Windows.
+        let install_dir = std::path::absolute(&install_dir).map_err(Error::io(&install_dir))?;
 
         let mut conflicts = Vec::new();
         let kind = match &detected {
