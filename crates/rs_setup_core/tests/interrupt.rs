@@ -170,28 +170,39 @@ fn killing_an_uninstall_is_recovered_from() {
 
 #[test]
 fn recovering_can_be_killed_too() {
-    for run in ["upgrade", "uninstall"] {
-        for n in 1.. {
-            let mut reached = false;
-            for m in 1.. {
-                let machine = Machine::new();
-                prepare(run, &machine);
-                let before = machine.snapshot();
-                reached = kill_at(run, &machine.root, n);
-                if !reached || !kill_at(&format!("recover {run}"), &machine.root, m) {
-                    break;
-                }
-                setup_for(run, &machine).recover(&mut Silent).unwrap();
-                check(
-                    run,
-                    &machine,
-                    &before,
-                    &format!("{run} at {n}, then at {m}"),
-                );
-            }
-            if !reached {
-                break;
+    const THREADS: usize = 4;
+    std::thread::scope(|scope| {
+        for run in ["upgrade", "uninstall"] {
+            for first in 1..=THREADS {
+                scope.spawn(move || {
+                    let points = (first..).step_by(THREADS);
+                    points.take_while(|n| killing_twice(run, *n)).count()
+                });
             }
         }
+    });
+}
+
+/// Kills a run at its nth point, and recovering from that at every point.
+/// Returns whether the run got that far.
+fn killing_twice(run: &str, n: usize) -> bool {
+    for m in 1.. {
+        let machine = Machine::new();
+        prepare(run, &machine);
+        let before = machine.snapshot();
+        if !kill_at(run, &machine.root, n) {
+            return false;
+        }
+        if !kill_at(&format!("recover {run}"), &machine.root, m) {
+            break;
+        }
+        setup_for(run, &machine).recover(&mut Silent).unwrap();
+        check(
+            run,
+            &machine,
+            &before,
+            &format!("{run} at {n}, then at {m}"),
+        );
     }
+    true
 }

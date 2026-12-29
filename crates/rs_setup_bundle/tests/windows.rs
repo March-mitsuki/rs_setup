@@ -14,6 +14,8 @@ use rs_setup_bundle::windows_setup;
 fn powershell(script: &str) -> io::Result<String> {
     let output = Command::new("powershell")
         .args(["-NoProfile", "-Command", script])
+        // PowerShell 7 sets this for its own modules, which this one cannot load.
+        .env_remove("PSModulePath")
         .output()?;
     if !output.status.success() {
         let error = String::from_utf8_lossy(&output.stderr).into_owned();
