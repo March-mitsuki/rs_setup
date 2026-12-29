@@ -3113,7 +3113,7 @@ name = "rs_setup"
 version = "0.1.0"
 dependencies = [
  "rs_setup_core",
- "rs_setup_egui",
+ "rs_setup_shell",
 ]
 
 [[package]]
@@ -3141,7 +3141,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "rs_setup_egui"
+name = "rs_setup_shell"
 version = "0.1.0"
 dependencies = [
  "eframe",

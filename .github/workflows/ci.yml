@@ -14,7 +14,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci_${{ github.ref }}
   cancel-in-progress: true
 
 env:
@@ -39,8 +39,8 @@ jobs:
           path: |
             ~/.cargo/registry
             target
-          key: ci-${{ runner.os }}-stable-${{ hashFiles('Cargo.lock') }}
-          restore-keys: ci-${{ runner.os }}-stable-
+          key: ci_${{ runner.os }}_stable_${{ hashFiles('Cargo.lock') }}
+          restore-keys: ci_${{ runner.os }}_stable_
       - name: Lint
         run: cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
       - name: Test

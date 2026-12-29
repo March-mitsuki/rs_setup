@@ -1,5 +1,5 @@
 [package]
-name = "rs_setup_egui"
+name = "rs_setup_shell"
 description = "The default installer window for rs_setup, built on eframe and egui_component."
 version.workspace = true
 edition.workspace = true

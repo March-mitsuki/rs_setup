@@ -1,6 +1,6 @@
 [package]
 name = "rs_setup"
-description = "Build native installers in Rust: a transactional install engine with an optional egui shell."
+description = "Build native installers in Rust: a transactional install engine with an optional ready-made shell."
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -9,11 +9,11 @@ repository.workspace = true
 [features]
 default = []
 # The default installer window, built on eframe and egui_component.
-egui = ["dep:rs_setup_egui"]
+shell = ["dep:rs_setup_shell"]
 
 [dependencies]
 rs_setup_core.workspace = true
-rs_setup_egui = { workspace = true, optional = true }
+rs_setup_shell = { workspace = true, optional = true }
 
 [lints]
 workspace = true

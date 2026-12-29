@@ -11,7 +11,7 @@ use rs_setup::shell::egui_component::components::checkbox::Checkbox;
 use rs_setup::shell::{PageCx, Wizard, egui, pages};
 use rs_setup::{Definition, DirSource, Locations, Options, Payload, Setup, Silent};
 
-const ID: &str = "dev.rs-setup.demo";
+const ID: &str = "com.example.demo";
 
 #[derive(Default)]
 struct Choices {

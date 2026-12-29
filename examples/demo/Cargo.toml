@@ -6,7 +6,7 @@ license.workspace = true
 publish = false
 
 [dependencies]
-rs_setup = { workspace = true, features = ["egui"] }
+rs_setup = { workspace = true, features = ["shell"] }
 rs_setup_bundle.workspace = true
 semver.workspace = true
 

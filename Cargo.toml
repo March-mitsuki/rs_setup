@@ -5,13 +5,13 @@ members = ["crates/*", "examples/demo"]
 [workspace.package]
 version = "0.1.0"
 edition = "2024"
-license = "MIT"
+license = "MIT OR Apache-2.0"
 repository = "https://github.com/March-mitsuki/rs_setup"
 
 [workspace.dependencies]
 rs_setup = { version = "0.1.0", path = "crates/rs_setup" }
 rs_setup_core = { version = "0.1.0", path = "crates/rs_setup_core" }
-rs_setup_egui = { version = "0.1.0", path = "crates/rs_setup_egui" }
+rs_setup_shell = { version = "0.1.0", path = "crates/rs_setup_shell" }
 rs_setup_bundle = { version = "0.1.0", path = "crates/rs_setup_bundle" }
 
 directories = "6"

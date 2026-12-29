@@ -6,7 +6,7 @@
 //! ```no_run
 //! # fn main() -> Result<(), Box<dyn std::error::Error>> {
 //! use rs_setup_core::{Definition, Setup};
-//! use rs_setup_egui::{PageCx, Wizard, egui, pages};
+//! use rs_setup_shell::{PageCx, Wizard, egui, pages};
 //!
 //! #[derive(Default)]
 //! struct Choices {

@@ -1,12 +1,14 @@
 # rs_setup
 
-Build native installers in Rust: a transactional install engine with an optional egui window.
+[English](README.md) | [中文](README.zh.md)
+
+Build native installers in Rust: a transactional install engine with an optional ready-made shell.
 
 > **Early development.** The structure is in place, but nothing can be installed yet.
 > See [ARCHITECTURE.md](ARCHITECTURE.md) for the design and what works so far.
 
 - **Your own UI, or none**: call `detect`, `plan` and `execute` yourself.
-- **The ready-made window**: enable the `egui` feature and combine ready-made pages with functions that draw into an `egui::Ui`.
+- **The ready-made shell**: enable the `shell` feature and combine ready-made pages with functions that draw into an `egui::Ui`.
 
 Windows and macOS come first. Debian and Ubuntu are planned.
 
@@ -25,3 +27,9 @@ cargo test --workspace --all-features
 ```
 
 CI runs on Windows only, so run this on macOS before pushing.
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for the code conventions.
+
+## License
+
+Licensed under either of [Apache License 2.0](LICENSE_APACHE) or [MIT](LICENSE_MIT), at your option.
