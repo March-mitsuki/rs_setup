@@ -78,7 +78,8 @@ fn wait_for(started: &Path, args: &str) {
     while !started.exists() || read(started) != args {
         assert!(
             start.elapsed() < Duration::from_secs(30),
-            "the app did not start"
+            "the app was not started with {args:?} but with {:?}",
+            fs::read_to_string(started)
         );
         std::thread::sleep(Duration::from_millis(100));
     }
@@ -185,7 +186,7 @@ mod platform {
             // Only this copy, not one the user may have installed.
             let mut open = Command::new("open");
             open.env("HOME", self.work.join("home"));
-            open.arg("-a").arg(self.app()).arg("rs-setup-demo://hello");
+            open.arg("-a").arg(self.app()).arg("rs-setup-demo://open/hello");
             assert!(open.status().unwrap().success());
             self.wait_for_start("");
             self.close_app();
@@ -310,9 +311,9 @@ mod platform {
         pub fn check_links(&self) {
             fs::remove_file(self.started()).unwrap();
             let mut start = Command::new("cmd");
-            start.args(["/c", "start", "rs-setup-demo://hello"]);
+            start.args(["/c", "start", "rs-setup-demo://open/hello"]);
             assert!(start.status().unwrap().success());
-            self.wait_for_start("rs-setup-demo://hello");
+            self.wait_for_start("rs-setup-demo://open/hello");
             self.close_app();
         }
 
