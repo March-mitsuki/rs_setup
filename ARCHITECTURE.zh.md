@@ -23,20 +23,52 @@ Definition + Payload → detect → plan → execute → Receipt
 ```
 
 - **Definition** 用 Rust 写，描述应用本身。文件清单、哈希和版本来自 payload 的 **Manifest**，不重复写。
-- **detect** 判断未安装、旧版、同版或新版。
+- **detect** 判断未安装、旧版、同版或新版。Receipt 还在但安装目录已经没了，算作未安装，例如用户把 `.app` 拖进了废纸篓。
 - **plan** 不改动系统，UI 可以先展示再让用户确认。
-- **execute** 先把文件解压到同卷的暂存目录并校验哈希，再逐个替换。
-- **Journal** 在每次改动之前落盘。启动时发现残留的 Journal，说明上次崩溃了，从后往前撤销。
-- **Receipt** 记录装了什么。升级和卸载只删除其中列出的路径。
+- **execute** 按下面的顺序执行。
+- **Journal** 在每次改动之前落盘。启动时发现残留的 Journal，说明上次崩溃了，要先恢复再做别的事。
+- **Receipt** 记录版本、安装目录和各个 `Action` 的返回值。
 
-### 规则
+### 整体替换
 
-- 引擎不弹窗、不提问。文件被占用时询问 `Observer`，由它决定重试、推迟或中止。
+**安装目录整个归安装器所有。** 升级和修复会把它整个换成新版，卸载会把它整个删除。应用或用户放在里面的任何东西都会丢失，所以应用必须把数据写在别处。
+
+所有平台都是这个规则。macOS 上的安装目录就是 `.app` 本身，多出一个文件就可能让签名失效，所以本来就只能这样做。
+
+执行顺序：
+
+1. 把新版解压到安装目录旁边的暂存目录，校验哈希。
+2. 把旧目录移开，把新目录移到原位。
+3. 依次执行各个 `Action`。
+4. 写入 Receipt。到这里安装就算成功，之后不再回滚。
+5. 撤销新版不再使用的 `Action`，删除旧目录。删不掉就留到下次清理。
+
+前四步中任何一步失败，都会恢复到执行前的状态。升级期间磁盘上同时有新旧两份。
+
+### 安装目录
+
+- 默认是 `%LOCALAPPDATA%\<发布者>\<名称>`，macOS 上是 `/Applications/<名称>.app`，没有写权限时用 `~/Applications`。应用可以在 `Definition` 里改掉默认位置。
+- Windows 的默认位置和一些库存放应用数据的位置相同，例如 Rust 的 `directories`。应用要么把数据写到别处，要么改掉默认位置。引擎不检查这一点。
+- 目录不存在、为空，或 Receipt 证明是我们装的，才会直接替换。否则 plan 会报告冲突，只有调用方明确同意才继续。
+- 让用户选择位置时，选的是上级目录，应用目录建在它里面。
+
+### 自定义 Action
+
+`Action` 用来做复制文件以外的事，例如注册驱动。
+
+- `apply` 的返回值写进 Receipt。升级时，它能拿到上一版的返回值。
+- `revert` 恢复到上一版的状态。没有上一版时，就恢复到从未执行过的状态。重复执行必须安全。
+- 新版不再使用的 `Action` 要在 `Definition` 里声明为已退役，否则没有代码能撤销它，plan 会报错。
+- 会被其他程序长期占用的文件，例如被资源管理器加载的 shell 扩展 DLL，应由 `Action` 装到安装目录以外，并按哈希区分版本。Windows 上只要有一个文件被占用，整个目录就无法替换。
+
+### 其他规则
+
+- 引擎不弹窗、不提问。目录被占用时询问 `Observer`，由它决定重试或中止。
 - 引擎是阻塞的，线程由调用方决定。
-- 内容相同的文件不重写，即使它正被占用。
-- 不删除 Receipt 之外的任何文件，所以应用写在安装目录里的数据不会丢。
+- 同一个应用同时只能有一个安装器在运行。
+- 降级默认拒绝，只有调用方明确同意才继续。
+- 恢复只保证进程被杀的情况。突然断电会尽力处理，但不作保证。
 - payload 内的路径用 `RelPath` 表示，不可能指向安装目录之外。
-- 自定义 `Action` 的返回值写进 Receipt，供以后的版本撤销。`revert` 必须允许重复执行。
 - 公共 API 只放各平台语义一致的东西，其余放在 `os::windows` 和 `os::macos`。
 
 ## 打包
@@ -45,12 +77,14 @@ Definition + Payload → detect → plan → execute → Receipt
 |---|---|---|
 | 产物 | 单个 `setup.exe` | `.dmg`，内含安装器 `.app` |
 | payload | 附在 exe 末尾 | `Contents/Resources` |
-| 默认位置 | `%LOCALAPPDATA%\<发布者>\<名称>` | `/Applications`，无权限时用 `~/Applications` |
-| 签名顺序 | 先签卸载程序并放进 payload，附加后再签整体 | 先签名并公证内层 app，再打包、签名并公证外层 |
+| 签名顺序 | 先签卸载程序并放进 payload，附加 payload 后再签整体 | 先签名并公证内层 app，再打包、签名并公证外层 |
 
+- Windows 的卸载程序放在安装目录之外，和 Receipt 在一起。它运行时先把自己复制到临时目录，再从那里删除其余文件，因为正在运行的程序删不掉自己。临时目录里的那一份可能会留下。
+- macOS 没有卸载入口。用户把 `.app` 拖进废纸篓，或者用 `--uninstall` 运行安装器。
+- 签名由项目自己的函数完成，bundle 只负责在正确的时机调用它。
 - payload 流式读取，不用 `include_bytes!`。
 - 必须保留符号链接和可执行位，否则 macOS 的 framework 会损坏。
-- 压缩先用 zstd，格式里保留 codec 标识，再用真实产物与 LZMA2 比较体积。
+- 压缩先用 zstd，格式里保留 codec 标识，之后与 LZMA2 比较体积。
 
 ## 第一版边界
 
@@ -71,7 +105,7 @@ Linux 以后由 `rs_setup_bundle` 生成 `.deb`，文件交给 dpkg 管理。
 | 在哪里 | 什么时候 | 测什么 |
 |---|---|---|
 | 本地 macOS | push 之前 | 全部测试，以及外壳的界面 |
-| GitHub Actions Windows | PR 和 `main` 的 push | 全部测试。引擎完成后，再用 demo 无人值守地走完安装、升级和卸载 |
+| GitHub Actions Windows | PR 和 `main` 的 push | 全部测试。另外用打包好的 demo 在真实的注册表和目录上走完安装、升级和卸载 |
 | x64 Windows 真机 | 发版前，手动 | 见下面的清单 |
 
 不使用 Wine 和 Windows 虚拟机。CI 不跑 macOS，所以 push 前必须在本地跑测试。
@@ -82,7 +116,7 @@ Linux 以后由 `rs_setup_bundle` 生成 `.deb`，文件交给 dpkg 管理。
 cargo check --workspace --all-features --target x86_64-pc-windows-gnu
 ```
 
-文件系统不做 mock，测试用临时目录，通过 `Locations` 指定。引擎要能在每一步注入失败，以验证回滚。
+文件系统不做 mock，测试用临时目录，通过 `Locations` 指定。引擎要能在每一步注入失败，以验证回滚。只有 CI 上的完整流程会碰真实的注册表和目录，它默认不运行。
 
 ### 发版前的 Windows 清单
 
@@ -92,18 +126,9 @@ cargo check --workspace --all-features --target x86_64-pc-windows-gnu
 - [ ] UAC 弹窗点“否”时，能恢复原状
 - [ ] 从“已安装的应用”卸载，没有残留
 - [ ] 从同一应用的 Inno Setup 版本迁移
-- [ ] 用一个体积大、带自定义 `Action` 的真实应用走一遍
+- [ ] 用一个体积大、带自定义 `Action` 的应用走一遍
 
-## 进度
-
-已实现：清单扫描、路径校验、detect、plan、Receipt 读写、命令行解析、外壳的页面流程。
-
-其余入口返回 `Error::NotImplemented`。接下来按这个顺序做：
-
-1. 引擎的 execute 和 uninstall，含回滚、崩溃恢复和故障注入。
-2. Windows 和 macOS 平台层，同时进行。
-3. 打包端。
-4. 用真实应用验证，先 Windows，后 macOS。
+进度和各阶段的验收标准见 [ROADMAP.zh.md](ROADMAP.zh.md)。
 
 ## 待验证
 

@@ -39,7 +39,7 @@ LICENSE_APACHE      而不是  LICENSE-APACHE
 ## 测试
 
 - 不 mock 文件系统。使用临时目录，通过 `Locations` 传入。
-- 测试不能碰真实的应用目录、注册表或用户主目录。
+- 测试不能碰真实的应用目录、注册表或用户主目录。CI 上的完整流程是唯一的例外。
 
 CI 只跑 Windows，所以 push 前请在 macOS 上运行：
 

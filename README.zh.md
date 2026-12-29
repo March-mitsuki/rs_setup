@@ -5,10 +5,12 @@
 用 Rust 制作原生安装器：一个事务式安装引擎，加一个可选的现成外壳（shell）。
 
 > **早期开发中。** 整体结构已经就位，但还不能真正安装任何东西。
-> 设计和目前的进度见 [ARCHITECTURE.zh.md](ARCHITECTURE.zh.md)。
+> 设计见 [ARCHITECTURE.zh.md](ARCHITECTURE.zh.md)，目前的进度见 [ROADMAP.zh.md](ROADMAP.zh.md)。
 
 - **自己做 UI，或者不要 UI**：直接调用 `detect`、`plan` 和 `execute`。
 - **使用现成的外壳**：启用 `shell` feature，把内置页面和你自己在 `egui::Ui` 上绘制的函数组合起来。
+
+**安装目录会被整个替换。** 升级、修复和卸载都会删掉里面的所有东西，所以你的应用必须把数据写在别处。详见[整体替换](ARCHITECTURE.zh.md#整体替换)。
 
 首先支持 Windows 和 macOS，之后计划支持 Debian 和 Ubuntu。
 

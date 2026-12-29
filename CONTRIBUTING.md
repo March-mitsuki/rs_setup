@@ -39,7 +39,7 @@ Code comments are in English.
 ## Tests
 
 - Do not mock the file system. Use a temporary directory and pass it in through `Locations`.
-- Tests must not touch the real applications directory, registry or home directory.
+- Tests must not touch the real applications directory, registry or home directory. The full run in CI is the only exception.
 
 CI runs on Windows only, so run these on macOS before pushing:
 

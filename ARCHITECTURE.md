@@ -23,20 +23,52 @@ Definition + Payload → detect → plan → execute → Receipt
 ```
 
 - The **Definition** is written in Rust and describes the app itself. The file list, hashes and version come from the payload's **Manifest**, so they are never written twice.
-- **detect** tells whether the app is not installed, older, the same or newer.
+- **detect** tells whether the app is not installed, older, the same or newer. A Receipt whose install directory is gone counts as not installed, for example after the user dragged the `.app` to the Trash.
 - **plan** does not touch the system, so a UI can show the plan before the user confirms.
-- **execute** first unpacks the files into a staging directory on the same volume and checks their hashes, then replaces them one by one.
-- The **Journal** reaches the disk before each change. One found at startup means the last run crashed, and it is undone from last to first.
-- The **Receipt** records what was installed. Upgrading and uninstalling remove only the paths listed in it.
+- **execute** works in the order given below.
+- The **Journal** reaches the disk before each change. One found at startup means the last run crashed, and recovering from that comes before anything else.
+- The **Receipt** records the version, the install directory and what each `Action` returned.
 
-### Rules
+### Replacing the whole directory
 
-- The engine opens no windows and asks no questions. When a file is in use it asks the `Observer`, which decides to retry, defer or abort.
+**The install directory belongs to the installer.** Upgrading and repairing replace all of it with the new version, and uninstalling deletes all of it. Anything the app or the user put there is lost, so an app must keep its data elsewhere.
+
+The rule is the same on every platform. On macOS the install directory is the `.app` itself, where a single extra file can break the signature, so nothing else would work there.
+
+The order is:
+
+1. Unpack the new version into a staging directory next to the install directory, and check the hashes.
+2. Move the old directory aside and the new one into its place.
+3. Apply each `Action` in turn.
+4. Write the Receipt. The installation has now succeeded and is no longer rolled back.
+5. Revert the `Action`s the new version no longer uses, and delete the old directory. If it cannot be deleted, leave it for the next run.
+
+If any of the first four steps fails, the previous state is restored. During an upgrade both versions are on the disk.
+
+### The install directory
+
+- The default is `%LOCALAPPDATA%\<publisher>\<name>`, and on macOS `/Applications/<name>.app`, or `~/Applications` without write permission. An app can change the default in its `Definition`.
+- The Windows default is also where some libraries keep app data, such as Rust's `directories`. An app has to either write its data elsewhere or change the default. The engine does not check this.
+- A directory is replaced without asking only if it does not exist, is empty, or is ours according to the Receipt. Otherwise the plan reports a conflict, and the caller has to agree explicitly.
+- When users choose a location, they choose the parent. The app's directory is created inside it.
+
+### Custom actions
+
+An `Action` does what copying files cannot, such as registering a driver.
+
+- What `apply` returns is kept in the Receipt. On an upgrade it is given what the previous version returned.
+- `revert` goes back to the previous version's state, or to never having been applied if there is none. Running it twice must be safe.
+- An `Action` the new version no longer uses has to be declared as retired in the `Definition`. Otherwise no code is left to revert it, and the plan fails.
+- Files that other programs keep in use for long, such as a shell extension's DLL loaded by Explorer, should be installed by an `Action` outside the install directory, with versions told apart by hash. On Windows, one file in use stops the whole directory from being replaced.
+
+### Other rules
+
+- The engine opens no windows and asks no questions. When the directory is in use it asks the `Observer`, which decides to retry or abort.
 - The engine blocks. The caller chooses the thread.
-- A file whose content is already right is not rewritten, even if it is in use.
-- Nothing outside the Receipt is deleted, so data the app keeps in its install directory is safe.
+- Only one installer can run at a time for the same app.
+- Downgrades are refused unless the caller agrees explicitly.
+- Recovery is only guaranteed after the process was killed. Losing power is handled as well as possible, without a guarantee.
 - Paths inside a payload are `RelPath`s, which cannot point outside the install directory.
-- What a custom `Action` returns is kept in the Receipt, so that later versions can revert it. Running `revert` twice must be safe.
 - The common API holds only what means the same on every platform. The rest lives in `os::windows` and `os::macos`.
 
 ## Packaging
@@ -45,12 +77,14 @@ Definition + Payload → detect → plan → execute → Receipt
 |---|---|---|
 | Output | A single `setup.exe` | A `.dmg` with the installer `.app` inside |
 | Payload | Attached to the end of the exe | `Contents/Resources` |
-| Default location | `%LOCALAPPDATA%\<publisher>\<name>` | `/Applications`, or `~/Applications` without permission |
 | Signing order | Sign the uninstaller and put it in the payload, attach the payload, then sign the whole | Sign and notarize the inner app, pack it, then sign and notarize the outer one |
 
+- On Windows the uninstaller is kept outside the install directory, with the Receipt. When run, it first copies itself to the temporary directory and deletes the rest from there, because a running program cannot delete itself. That copy may stay behind.
+- macOS has no place to uninstall from. Users drag the `.app` to the Trash, or run the installer with `--uninstall`.
+- Signing is done by a function of the project's own. The bundler only calls it at the right moments.
 - The payload is streamed. It is not embedded with `include_bytes!`.
 - Symlinks and executable bits must be kept, or macOS frameworks break.
-- Compression starts with zstd. The format records the codec, and sizes will be compared with LZMA2 on a real app.
+- Compression starts with zstd. The format records the codec, and sizes will be compared with LZMA2.
 
 ## Scope of the first version
 
@@ -71,7 +105,7 @@ On Linux, `rs_setup_bundle` will later produce a `.deb` and leave the files to d
 | Where | When | What |
 |---|---|---|
 | macOS, locally | Before pushing | All tests, and how the shell looks |
-| Windows on GitHub Actions | Pull requests and pushes to `main` | All tests. Once the engine works, also an unattended install, upgrade and uninstall of the demo |
+| Windows on GitHub Actions | Pull requests and pushes to `main` | All tests. Also an install, upgrade and uninstall of the packaged demo, with the real registry and directories |
 | A real x64 Windows PC | Before a release, by hand | The checklist below |
 
 Wine and Windows virtual machines are not used. CI does not run macOS, so the tests have to be run locally before pushing.
@@ -82,7 +116,7 @@ On macOS, this checks that the Windows code compiles:
 cargo check --workspace --all-features --target x86_64-pc-windows-gnu
 ```
 
-The file system is not mocked. Tests use temporary directories, passed in through `Locations`. The engine must allow a failure to be injected at every step, to verify rolling back.
+The file system is not mocked. Tests use temporary directories, passed in through `Locations`. The engine must allow a failure to be injected at every step, to verify rolling back. Only the full run in CI touches the real registry and directories, and it is off by default.
 
 ### Windows checklist before a release
 
@@ -92,18 +126,9 @@ The file system is not mocked. Tests use temporary directories, passed in throug
 - [ ] Answering No to the UAC prompt restores the previous state
 - [ ] Uninstalling from "Installed apps" leaves nothing behind
 - [ ] Migrating from an Inno Setup version of the same app works
-- [ ] A large real app with a custom `Action` goes through every step
+- [ ] A large app with a custom `Action` goes through every step
 
-## Progress
-
-Done: scanning files into a manifest, path validation, detect, plan, reading and writing Receipts, command-line parsing, and the shell's page flow.
-
-Every other entry point returns `Error::NotImplemented`. Next, in this order:
-
-1. The engine's execute and uninstall, with rollback, crash recovery and fault injection.
-2. The Windows and macOS platform code, side by side.
-3. Packaging.
-4. Trying it with a real app, on Windows first and then macOS.
+See [ROADMAP.md](ROADMAP.md) for the progress and what each goal has to meet.
 
 ## To be verified
 
