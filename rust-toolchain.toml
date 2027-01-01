@@ -1,0 +1,6 @@
+# The newest 1.100.x, for local builds and CI alike. rustup installs it when
+# cargo first runs.
+[toolchain]
+channel = "1.100"
+profile = "minimal"
+components = ["clippy", "rustfmt"]

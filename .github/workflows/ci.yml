@@ -30,17 +30,15 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - name: Install Rust
-        run: |
-          rustup toolchain install stable --profile minimal --component clippy
-          rustup default stable
+        run: rustup toolchain install
       - name: Cache Rust builds
         uses: actions/cache@v6
         with:
           path: |
             ~/.cargo/registry
             target
-          key: ci_${{ runner.os }}_stable_${{ hashFiles('Cargo.lock') }}
-          restore-keys: ci_${{ runner.os }}_stable_
+          key: ci_${{ runner.os }}_${{ hashFiles('rust-toolchain.toml') }}_${{ hashFiles('Cargo.lock') }}
+          restore-keys: ci_${{ runner.os }}_${{ hashFiles('rust-toolchain.toml') }}_
       - name: Lint
         run: cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
       - name: Test
