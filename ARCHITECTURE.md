@@ -96,7 +96,7 @@ get the signed manifest → detect → plan → fetch → execute → Receipt
 - The network cannot fail in the middle of a transaction. Rolling back does not lose what was downloaded.
 - fetch can be cancelled, resumed, and run while the app is running, so downloading ahead of time needs nothing extra.
 - fetch scans the installed files first, and then reports how much there is to download. Scanning a large directory takes time, so a plan only gives the size once installed.
-- The cache is below `Locations::cache` and is emptied after a successful installation. It can be deleted at any time, at the cost of downloading again.
+- The cache is below `Locations::cache`, by default in `%LOCALAPPDATA%\rs_setup\<app id>\cache` or `~/Library/Caches/rs_setup/<app id>`, and is emptied after a successful installation. It can be deleted at any time, at the cost of downloading again.
 
 ### Chunks
 
@@ -129,7 +129,7 @@ The server only has to offer static files and support HTTP Range. Each version u
 One packaging run can produce three things:
 
 - An **offline installer** that contains everything, as in 0.1
-- An **online installer** that contains only the installer and downloads the rest
+- An **online installer** that contains only the installer and downloads the rest. It always installs its own version, because it only has that version's `Action`s
 - The **update files**: the manifest and the pack to upload to the server
 
 ### Trust
@@ -148,8 +148,9 @@ When to check for updates, staged rollouts and release channels are up to the ap
 
 ### Components and runtimes
 
-- **Components** are optional parts of the app itself, such as language packs. The manifest says which component each file belongs to, `Options` choose which to install, and the Receipt records which were. Adding or removing one means installing again with other options.
-- **Runtimes** are other people's installers, such as VC++. The `Definition` gives the URL and the hash, fetch downloads it, and an `Action` runs it. Other programs may use it too, so uninstalling does not remove it.
+- **Components** are optional parts of the app itself, such as language packs. The manifest says which component each file belongs to, `Options` choose which to install, and the Receipt records which were. Adding or removing one means installing again with other options. Upgrading keeps the choice, and components that are new get the developer's default.
+- An `.app` cannot have components: its signature covers every file, so leaving one out breaks it. The bundler reports an error. On macOS, optional content has to be an installation of its own, in a directory outside the `.app`.
+- **Runtimes** are other people's installers, such as VC++. The `Definition` gives the URL and the hash, fetch downloads it, and an `Action` runs it, unless a function of the developer's finds that it is already there. If it needs a restart, the user is told, and nothing restarts by itself. Other programs may use it too, so uninstalling does not remove it.
 
 ### Managing several installations
 
@@ -157,11 +158,8 @@ One program can manage many pieces of content, such as several versions of a lan
 
 - On macOS such an install directory can be a plain directory instead of an `.app`.
 - The content can come from a `.tar.gz` or `.zip` that someone else published. The archive is downloaded as a whole, without chunks. It is checked and unpacked, a manifest is made from the result, and everything continues as usual.
+- Such an archive is only as trustworthy as the place its hash comes from. Signed manifests do not cover it.
 - Downloading can also be used on its own. It only needs a URL, a size and a hash.
-
-### PATH
-
-On Windows a directory can be added to the user's `PATH`. Rolling back and uninstalling remove only that entry instead of restoring the whole old value, because other programs may have changed it too. On macOS the user's shell configuration is left alone, and the app tells the user what to add.
 
 ## Packaging
 
@@ -186,9 +184,9 @@ The aim is to provide everything a modern installer needs underneath, plus a she
 
 **In 0.1:** installing, upgrading, repairing and uninstalling for the current user; rolling back failures; Windows shortcuts, the "Installed apps" entry, URL schemes and finding who uses a file; running a single command elevated; English, Chinese and Japanese; logs; an unattended command line.
 
-**Added in 0.2:** downloading, delta updates, online installers, components, runtimes, apps that update themselves, managing several installations, and `PATH` on Windows.
+**Added in 0.2:** downloading, delta updates, online installers, components, runtimes, apps that update themselves, and managing several installations.
 
-**Not for now:** installing for all users, moving an existing installation, multi-volume packages, a standalone CLI, Linux.
+**Not for now:** installing for all users, changing `PATH`, moving an existing installation, multi-volume packages, a standalone CLI, Linux.
 
 In 0.1, checking for and downloading updates is up to the app. Once it has downloaded a new installer, it runs:
 

@@ -4,14 +4,30 @@
 
 Goal 1–3 已随 0.1 发布。这里是 0.2，设计见 [ARCHITECTURE.zh.md](ARCHITECTURE.zh.md#在线安装和增量更新)。
 
-一个 goal 的自动测试在本地 macOS 和 Windows CI 上都通过，就算完成。自动测试覆盖不到的，记在最后的手动验收里。
+一个 goal 的自动测试在本地 macOS 和 Windows CI 上都通过，就算完成。自动测试覆盖不到的，记在最后的手动验收里。Goal 4 和 5 一起推送，在 macOS 上测过之后再开始 Goal 6。
 
-两个真实项目用来验收：
+## 示例
 
-- **Python 管理器**（`examples/python_manager`）：下载、安装和管理多个 Python 版本的图形程序，用 rs_setup 安装和更新自己。Python 来自 [python-build-standalone](https://github.com/astral-sh/python-build-standalone)，功能对照 [uv](https://docs.astral.sh/uv/concepts/python-versions/)。
-- **[SuperTuxKart](https://github.com/supertuxkart/stk-code)**：只当大文件的测试数据，不为它做启动器。
+用两个示例来验收，它们故意做得很不一样：一个安装别人的大型应用，只需要最新版；另一个是我们自己的小应用，用来管理很多个版本。
 
-现有的 demo 保留，继续做最小示例。
+| | SuperTuxKart（`examples/supertuxkart`） | Python 管理器（`examples/python_manager`） |
+|---|---|---|
+| 是什么 | 给一个[现成的游戏](https://github.com/supertuxkart/stk-code)做的安装器，游戏本身不知道它 | 一个图形应用，加上它的安装器 |
+| 版本 | 一个，最新版 | 管理器自己一个，Python 多个并存 |
+| 文件来源 | 我们打包，分块 | 管理器由我们打包，分块。Python 来自 [python-build-standalone](https://github.com/astral-sh/python-build-standalone) 的整个压缩包 |
+| 安装界面 | 现成的外壳 | 自己画，只用 core |
+| 更新 | 运行新版的安装器 | 管理器在运行时更新自己，Python 由用户决定何时升级 |
+| 组件 | Windows 上是音乐和部分赛道，macOS 上没有 | 没有 |
+| macOS 上 | 签过名的 `.app` | 管理器是 `.app`，每个 Python 是普通目录 |
+| 卸载 | 全部删除 | 每个 Python 单独卸载。卸载管理器时询问是否一起删除 |
+| 主要测什么 | 大文件的下载和增量、续传、修复、离线包和在线包 | 多份安装、单独回滚其中一份、自更新、deeplink、别人的压缩包 |
+
+它们不做的事：
+
+- **SuperTuxKart**：不做启动器，不检查更新，不修改游戏。游戏由开发者自己下载，文件不进仓库，也不进 CI，做出的安装包不发布。
+- **Python 管理器**：只管装了哪些版本，不管用哪个版本。没有默认版本，不改 `PATH` 和 shell 配置。不管理包和项目，只显示创建虚拟环境的命令。只提供标准的 CPython 正式版，不含预览版、free-threaded 版和 PyPy，也不碰 uv 或别的程序装的 Python。不发布。
+
+两个示例都用不到 `Action`、运行库和从 0.1 升级，这些用很小的假数据测试。现有的 demo 保留，继续做最小示例。
 
 ## Goal 4：增量更新
 
@@ -35,10 +51,12 @@ Goal 1–3 已随 0.1 发布。这里是 0.2，设计见 [ARCHITECTURE.zh.md](AR
 - [ ] 打包端一次生成离线包、在线包和更新文件
 - [ ] 在线包在两个平台上走完安装、升级、修复和卸载
 - [ ] 组件：安装时选择，之后增减，升级时保留原来的选择
+- [ ] `.app` 里有组件时，打包端报错
 - [ ] 运行库：下载、校验并运行；已经有了就跳过；卸载时保留
 - [ ] 下载功能可以单独使用
 - [ ] 外壳：组件选择页，下载的进度、速度、暂停和重试
-- [ ] SuperTuxKart 的音乐和赛道作为组件，能单独增减
+- [ ] SuperTuxKart 示例在两个平台上都能生成离线包和在线包，并从一个版本升级到下一个
+- [ ] Windows 上，它的音乐和赛道作为组件，能单独增减
 
 ## Goal 6：管理器外壳
 
@@ -54,14 +72,13 @@ Goal 1–3 已随 0.1 发布。这里是 0.2，设计见 [ARCHITECTURE.zh.md](AR
 
 - [ ] 列出可用和已安装的版本
 - [ ] 同时安装多个版本，互不影响
-- [ ] 升级补丁版本，失败时回滚；用它建的虚拟环境仍然可用
+- [ ] 每个小版本（如 3.14）有一个固定不变的目录。升级补丁版本，失败时回滚；用它建的虚拟环境仍然可用
+- [ ] 升级会删掉直接装进 Python 的包，所以先列出来，由用户确认
 - [ ] 单独卸载一个版本
 - [ ] 安装后的内容与压缩包一致，压缩包与发布的 SHA-256 一致
 - [ ] 引导用户建虚拟环境，并放在安装目录之外，因为升级会整体替换安装目录
 - [ ] 装好的 Python 能运行、能建虚拟环境、能在里面用 pip 装包
-- [ ] Windows：加入和移出 `PATH`，回滚和卸载时不影响别的程序加的内容
-- [ ] macOS：告诉用户该在 shell 配置里加什么，不自动修改
-- [ ] 与 uv 逐项对照安装、升级和卸载的结果
+- [ ] 与 [uv](https://docs.astral.sh/uv/concepts/python-versions/) 逐项对照安装、升级和卸载的结果，uv 为每个版本添加的命令除外
 
 CI 用本地服务器和很小的假压缩包，不下载真正的 Python。
 
@@ -70,4 +87,5 @@ CI 用本地服务器和很小的假压缩包，不下载真正的 Python。
 - [ ] 两个平台：点一遍 Python 管理器的安装、自更新、管理 Python 和卸载
 - [ ] 两个平台：安装真正的 Python，下载中途断网再恢复
 - [ ] Windows：把[发版前的清单](ARCHITECTURE.zh.md#发版前的-windows-清单)再走一遍
+- [ ] Windows：带组件和不带组件各玩一次 SuperTuxKart
 - [ ] Windows：从 0.1 安装的应用升级到 0.2
