@@ -29,6 +29,13 @@ pub enum Error {
     NoPayload,
     #[error("the payload is damaged: {0}")]
     DamagedPayload(String),
+    /// It was changed, or signed with a key this program does not know.
+    #[error("the signature of the update is not valid")]
+    BadSignature,
+    #[error("the update is damaged: {0}")]
+    DamagedRelease(String),
+    #[error("{0:?} is not an SLH-DSA public key from minisign")]
+    InvalidPublicKey(String),
     #[error("the user's home directory could not be found")]
     NoHomeDirectory,
     #[error("this program can only uninstall the app")]

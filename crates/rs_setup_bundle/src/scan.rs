@@ -90,12 +90,24 @@ pub(crate) fn hash_into(mut file: impl Read, mut out: impl Write) -> io::Result<
         out.write_all(&buffer[..read])?;
         size += read as u64;
     }
-    let hex = hasher
-        .finalize()
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect();
-    Ok((size, hex))
+    Ok((size, hex(&hasher.finalize())))
+}
+
+/// Fails if what was read is not what the manifest says.
+pub(crate) fn check_unchanged(entry: &Entry, size: u64, sha256: &str) -> io::Result<()> {
+    match &entry.kind {
+        EntryKind::File {
+            size: s, sha256: h, ..
+        } if *s == size && *h == sha256 => Ok(()),
+        _ => {
+            let message = format!("{} changed while it was packed", entry.path);
+            Err(io::Error::new(io::ErrorKind::InvalidData, message))
+        }
+    }
+}
+
+pub(crate) fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
 #[cfg(unix)]

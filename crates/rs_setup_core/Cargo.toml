@@ -12,6 +12,8 @@ categories.workspace = true
 [dependencies]
 clap.workspace = true
 directories.workspace = true
+fastcdc.workspace = true
+minisign-verify.workspace = true
 ruzstd.workspace = true
 same-file.workspace = true
 semver.workspace = true

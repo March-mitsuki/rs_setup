@@ -15,6 +15,7 @@
 //! itself. Callers choose the thread and answer questions through [`Observer`].
 
 mod action;
+pub mod chunk;
 pub mod cli;
 mod definition;
 mod engine;
@@ -30,6 +31,7 @@ mod path;
 mod payload;
 mod plan;
 mod receipt;
+pub mod release;
 mod setup;
 mod system;
 mod unpack;
@@ -43,4 +45,5 @@ pub use path::{InvalidPath, RelPath};
 pub use payload::{DirSource, Entry, EntryKind, Manifest, Payload, Source};
 pub use plan::{Conflict, Plan, PlanKind};
 pub use receipt::{ActionRecord, Receipt};
+pub use release::{PublicKey, Release};
 pub use setup::{Detected, Options, Setup};

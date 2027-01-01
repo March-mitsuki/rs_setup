@@ -18,7 +18,7 @@ The existing demo stays as the smallest example.
 A local directory stands in for the server. Nothing uses the network yet.
 
 - [x] The average size of a chunk is settled by comparing real apps
-- [ ] The bundler writes a signed manifest and a pack, and the second version's pack holds only new chunks
+- [x] The bundler writes a signed manifest and a pack, and the second version's pack holds only new chunks
 - [ ] After inserting a byte at the start of a large file, only the chunks around the change are fetched
 - [ ] Any old version can be upgraded directly, including apps installed by 0.1
 - [ ] Repairing fetches only missing or damaged chunks

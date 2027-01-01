@@ -3,13 +3,15 @@
 //!
 //! [`windows_setup`] makes a single `setup.exe` and [`macos_dmg`] a `.dmg`. Both
 //! start from a program of your own that uses `rs_setup`, and call a function of
-//! your own whenever something has to be signed.
+//! your own whenever something has to be signed. [`write_update`] makes what
+//! installed apps download instead.
 
 // It only runs on macOS, but docs.rs should show it.
 #[cfg(any(target_os = "macos", docsrs))]
 mod macos;
 mod pack;
 mod scan;
+mod update;
 mod windows;
 
 use std::path::{Path, PathBuf};
@@ -22,6 +24,7 @@ use walkdir::WalkDir;
 pub use macos::{MacosInstaller, macos_dmg};
 pub use pack::{attach, write_pack};
 pub use scan::scan;
+pub use update::{Update, write_update};
 pub use windows::windows_setup;
 
 /// What goes into an installer.
@@ -55,9 +58,13 @@ pub enum Artifact {
     Installer,
     /// macOS only. Notarize this one: it covers everything inside.
     Dmg,
+    /// The list of files and chunks of an [`Update`]. It is not signed in place:
+    /// minisign 2 writes the signature to a file next to it that ends in
+    /// `.minisig2`, and that is where it is expected.
+    Manifest,
 }
 
-/// Signs what is at the path, in place.
+/// Signs what is at the path, in place unless the [`Artifact`] says otherwise.
 pub type Sign<'a> = &'a mut dyn FnMut(Artifact, &Path) -> io::Result<()>;
 
 #[derive(Debug, thiserror::Error)]
@@ -70,6 +77,11 @@ pub enum Error {
     /// Signatures cover the whole file, so the payload has to be there first.
     #[error("{} is already signed", .0.display())]
     AlreadySigned(PathBuf),
+    /// A pack with this name has chunks that users may still need.
+    #[error("{} belongs to a version that was already released", .0.display())]
+    AlreadyReleased(PathBuf),
+    #[error(transparent)]
+    Core(#[from] rs_setup_core::Error),
     #[error("{0} failed: {1}")]
     Command(&'static str, String),
 }

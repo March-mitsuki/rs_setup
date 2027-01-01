@@ -3,10 +3,10 @@ use std::io::{self, BufWriter, Seek, SeekFrom, Write};
 use std::path::Path;
 
 use rs_setup_core::pack::{ALIGNMENT, Codec, Footer, HEADER, Layout};
-use rs_setup_core::{Entry, EntryKind, Manifest};
+use rs_setup_core::{Entry, Manifest};
 use sha2::{Digest, Sha256};
 
-use crate::scan::hash_into;
+use crate::scan::{check_unchanged, hash_into};
 use crate::{Error, Result, io_error};
 
 /// Appends a pack to `out`, which has to be at its end. `open` finds the
@@ -31,12 +31,7 @@ pub fn write_pack(
     let mut encoder = zstd::Encoder::new(writer, level)?;
     for entry in manifest.files() {
         let (size, sha256) = hash_into(open(entry)?, &mut encoder)?;
-        let same = matches!(&entry.kind, EntryKind::File { size: s, sha256: h, .. }
-            if *s == size && *h == sha256);
-        if !same {
-            let message = format!("{} changed while it was packed", entry.path);
-            return Err(io::Error::new(io::ErrorKind::InvalidData, message));
-        }
+        check_unchanged(entry, size, &sha256)?;
     }
     let mut writer = encoder.finish()?;
     let data_len = writer.stream_position()? - data_start;

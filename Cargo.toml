@@ -31,7 +31,12 @@ eframe = "0.38"
 egui = "0.38"
 egui_component = "0.7"
 egui_kittest = "0.38"
+# Decides where files are cut, which is part of the format.
+fastcdc = "5"
 libc = "0.2"
+# Signs in tests only.
+minisign = "0.11"
+minisign-verify = "0.3"
 plist = "1"
 rfd = "0.18"
 ruzstd = "0.9"
@@ -40,6 +45,8 @@ semver = { version = "1", features = ["serde"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.11"
+# Checks signatures a second time, in tests only.
+slh-dsa = "0.2"
 sys-locale = "0.3"
 tempfile = "3"
 thiserror = "2"
@@ -54,6 +61,9 @@ strip = true
 
 # Too slow to test with otherwise.
 [profile.dev.package]
+fastcdc.opt-level = 3
+minisign.opt-level = 3
+minisign-verify.opt-level = 3
 ruzstd.opt-level = 3
 sha2.opt-level = 3
 zstd-sys.opt-level = 3
