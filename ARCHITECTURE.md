@@ -72,6 +72,8 @@ An `Action` does what copying files cannot, such as registering a driver.
 - An `Action` the new version no longer uses has to be declared as retired in the `Definition`. Otherwise no code is left to revert it, and the plan fails.
 - Files that other programs keep in use for long, such as a shell extension's DLL loaded by Explorer, should be installed by an `Action` outside the install directory, with versions told apart by hash. On Windows, one file in use stops the whole directory from being replaced.
 
+Changing `PATH` is also up to the app. An installation is only a directory, and whether its commands should be found everywhere, and which version wins when there are several, is something only the app knows. What is set while installing belongs in an `Action`, so that rolling back and uninstalling undo it.
+
 ### Other rules
 
 - If another program has taken over a URL scheme since, uninstalling leaves it alone.
@@ -186,7 +188,7 @@ The aim is to provide everything a modern installer needs underneath, plus a she
 
 **Added in 0.2:** downloading, delta updates, online installers, components, runtimes, apps that update themselves, and managing several installations.
 
-**Not for now:** installing for all users, changing `PATH`, moving an existing installation, multi-volume packages, a standalone CLI, Linux.
+**Not for now:** installing for all users, moving an existing installation, multi-volume packages, a standalone CLI, Linux.
 
 In 0.1, checking for and downloading updates is up to the app. Once it has downloaded a new installer, it runs:
 
