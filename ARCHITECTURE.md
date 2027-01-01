@@ -107,7 +107,7 @@ Files are cut into chunks based on their contents. Each chunk is identified by i
 - Files that did not change are not copied. macOS clones them on APFS and Windows hard-links them; they are only copied where neither works.
 - With a hard link, the old and the new version are the same file. An `Action` that changes a file in the install directory has to write a new file and put it in place. Otherwise the old version is still changed after rolling back.
 - In a large file that is compressed or encrypted as a whole, a small change may mean downloading most of it again. Apps should split such files, or leave them uncompressed.
-- The algorithm is part of the format and cannot change after a release. The average size can: it is an option when packing, a power of two from 64 KB to 4 MB, and the installer takes it from the signed manifest. Users hardly download more after a change, but the chunks in older packs are of little use, so that version has to upload almost everything again.
+- The algorithm is FastCDC in its 2020 version, with chunks from a quarter of the average size up to four times as large. It is part of the format and cannot change after a release. The average size can: it is an option when packing, a power of two from 64 KB to 4 MB, and the installer takes it from the signed manifest. Users hardly download more after a change, but the chunks in older packs are of little use, so that version has to upload almost everything again.
 - There is no option to download an app as a whole, not even for small ones. Chunks that are next to each other in a pack are fetched in one request, so a first installation from one pack comes down to the same thing.
 
 The default of 256 KB comes from upgrading SuperTuxKart 1.5-beta1 to 1.5, without debug symbols and for x86_64 only, which is 848 MB:
@@ -124,7 +124,7 @@ Most of its files are small. Apps with very large files may do better with small
 
 ### Publishing
 
-The server only has to offer static files and support HTTP Range. Each version uploads a signed manifest and one pack, which holds only the chunks that did not exist before. Unchanged chunks still point to older packs, so a pack must not be deleted while anything refers to it.
+The server only has to offer static files and support HTTP Range. Each version uploads a signed manifest and one pack, which holds only the chunks that the version before it does not have. Unchanged chunks still point to older packs, so a pack must not be deleted while anything refers to it.
 
 One packaging run can produce three things:
 
@@ -135,6 +135,8 @@ One packaging run can produce three things:
 ### Trust
 
 - Code signing covers the whole offline installer, but not what is downloaded, so the manifest has a signature of its own. The public key is in the `Definition`. There can be several, so that a key can be replaced.
+- Keys and signatures are those of [minisign](https://jedisct1.github.io/minisign/) 2, with SLH-DSA-SHA2-128s only. Keys stay in released installers for years, so they have to withstand quantum computers, and SLH-DSA relies on nothing but the hash function. Ed25519 keys are refused. The signatures are larger and slower to make, which does not matter for one per version.
+- The signature is inside the manifest file, so the two cannot get out of step on the server. Signing is up to a function of the project's own, like code signing, and rs_setup never sees the private key.
 - The signature covers the app id, the version and the hashes of all chunks. Nothing in a manifest is used before its signature is verified, and every chunk is checked before it is used.
 - If someone replays an old manifest, refusing downgrades by default stops it from being installed, but the user does not get to see the new version.
 
