@@ -12,8 +12,9 @@ rs_setup is a transactional install engine with an optional shell. Inno Setup is
 | `rs_setup_core` | The engine, the payload format and the platform code. Depends on neither a UI nor async |
 | `rs_setup_shell` | The default shell, built on eframe and egui_component |
 | `rs_setup_bundle` | Packaging: collects, compresses, assembles and calls the signing step. Runs only on a developer's machine or in CI |
+| `rs_setup_fetch` (planned) | Downloads, resumes, verifies and checks for updates. It blocks, and the HTTP client can be replaced |
 
-The shell is a crate of its own because egui often has breaking releases, which should not affect those who only use the core.
+The shell is a crate of its own because egui often has breaking releases, which should not affect those who only use the core. Downloading is a crate of its own because the core does not use the network.
 
 ## One installation
 
@@ -82,6 +83,71 @@ An `Action` does what copying files cannot, such as registering a driver.
 - Paths inside a payload are `RelPath`s, which cannot point outside the install directory.
 - The common API holds only what means the same on every platform. The rest lives in `os::windows` and `os::macos`.
 
+## Online installation and delta updates
+
+> This section is the design for 0.2 and is not implemented yet. See [ROADMAP.md](ROADMAP.md) for the progress.
+
+```text
+get the signed manifest → detect → plan → fetch → execute → Receipt
+```
+
+**fetch** is a new step. It only writes to a cache and does not touch the installed app. execute still needs no network, and still replaces the whole directory.
+
+- The network cannot fail in the middle of a transaction. Rolling back does not lose what was downloaded.
+- fetch can be cancelled, resumed, and run while the app is running, so downloading ahead of time needs nothing extra.
+- fetch scans the installed files first, and then reports how much there is to download. Scanning a large directory takes time, so a plan only gives the size once installed.
+- The cache is below `Locations::cache` and is emptied after a successful installation. It can be deleted at any time, at the cost of downloading again.
+
+### Chunks
+
+Files are cut into chunks based on their contents. Each chunk is identified by its SHA-256 and compressed on its own. The installer cuts the installed files in the same way, uses the chunks it already has, and downloads only the missing ones.
+
+- Any old version can be upgraded directly, without a patch for every pair of versions.
+- The old version's manifest is not needed, so apps installed by 0.1 can be upgraded. Files that were changed or damaged simply do not match, so repairing works the same way.
+- Files that did not change are not copied. macOS clones them on APFS and Windows hard-links them; they are only copied where neither works.
+- With a hard link, the old and the new version are the same file. An `Action` that changes a file in the install directory has to write a new file and put it in place. Otherwise the old version is still changed after rolling back.
+- In a large file that is compressed or encrypted as a whole, a small change may mean downloading most of it again. Apps should split such files, or leave them uncompressed.
+- The algorithm and its parameters are part of the format. If they change after a release, no chunk in the old files matches any more.
+
+### Publishing
+
+The server only has to offer static files and support HTTP Range. Each version uploads a signed manifest and one pack, which holds only the chunks that did not exist before. Unchanged chunks still point to older packs, so a pack must not be deleted while anything refers to it.
+
+One packaging run can produce three things:
+
+- An **offline installer** that contains everything, as in 0.1
+- An **online installer** that contains only the installer and downloads the rest
+- The **update files**: the manifest and the pack to upload to the server
+
+### Trust
+
+- Code signing covers the whole offline installer, but not what is downloaded, so the manifest has a signature of its own. The public key is in the `Definition`. There can be several, so that a key can be replaced.
+- The signature covers the app id, the version and the hashes of all chunks. Nothing in a manifest is used before its signature is verified, and every chunk is checked before it is used.
+- If someone replays an old manifest, refusing downgrades by default stops it from being installed, but the user does not get to see the new version.
+
+### Updating itself
+
+An update is carried out by the **new version's installer**, because only that has the new version's `Action`s. The app fetches the new version, which includes its installer, starts the installer and exits. The installer then waits, replaces the app and starts it again. On Windows this is the program that is left behind as the uninstaller. On macOS nothing is left behind today, which has to change.
+
+When to check for updates, staged rollouts and release channels are up to the app.
+
+### Components and runtimes
+
+- **Components** are optional parts of the app itself, such as language packs. The manifest says which component each file belongs to, `Options` choose which to install, and the Receipt records which were. Adding or removing one means installing again with other options.
+- **Runtimes** are other people's installers, such as VC++. The `Definition` gives the URL and the hash, fetch downloads it, and an `Action` runs it. Other programs may use it too, so uninstalling does not remove it.
+
+### Managing several installations
+
+One program can manage many pieces of content, such as several versions of a language. Each has its own id, Receipt and install directory, and is upgraded, rolled back and uninstalled on its own.
+
+- On macOS such an install directory can be a plain directory instead of an `.app`.
+- The content can come from a `.tar.gz` or `.zip` that someone else published. The archive is checked and unpacked, a manifest is made from the result, and everything continues as usual.
+- Downloading can also be used on its own. It only needs a URL, a size and a hash.
+
+### PATH
+
+On Windows a directory can be added to the user's `PATH`. Rolling back and uninstalling remove only that entry instead of restoring the whole old value, because other programs may have changed it too. On macOS the user's shell configuration is left alone, and the app tells the user what to add.
+
 ## Packaging
 
 | | Windows | macOS |
@@ -99,13 +165,17 @@ An `Action` does what copying files cannot, such as registering a driver.
 - Symlinks and executable bits must be kept, or macOS frameworks break.
 - Compression starts with zstd. The format records the codec, and sizes will be compared with LZMA2.
 
-## Scope of the first version
+## Scope
 
-**Included:** installing, upgrading, repairing and uninstalling for the current user; rolling back failures; Windows shortcuts, the "Installed apps" entry, URL schemes and finding who uses a file; running a single command elevated; English, Chinese and Japanese; logs; an unattended command line.
+The aim is to provide everything a modern installer needs underneath, plus a shell that can be customized. rs_setup provides the mechanisms, and the app decides the policy.
 
-**Not included:** installing for all users, moving an existing installation, downloading components, delta updates, multi-volume packages, a standalone CLI, Linux.
+**In 0.1:** installing, upgrading, repairing and uninstalling for the current user; rolling back failures; Windows shortcuts, the "Installed apps" entry, URL schemes and finding who uses a file; running a single command elevated; English, Chinese and Japanese; logs; an unattended command line.
 
-Checking for and downloading updates is up to the app. Once it has downloaded a new installer, it runs:
+**Added in 0.2:** downloading, delta updates, online installers, components, runtimes, apps that update themselves, managing several installations, and `PATH` on Windows.
+
+**Not for now:** installing for all users, moving an existing installation, multi-volume packages, a standalone CLI, Linux.
+
+In 0.1, checking for and downloading updates is up to the app. Once it has downloaded a new installer, it runs:
 
 ```text
 setup.exe --silent --wait-pid <pid> --relaunch
@@ -122,6 +192,8 @@ On Linux, `rs_setup_bundle` will later produce a `.deb` and leave the files to d
 | macOS, locally | Before pushing | All tests, the full run of the packaged demo, and how the shell looks |
 | Windows on GitHub Actions | Pull requests and pushes to `main` | All tests. Also an install, upgrade and uninstall of the packaged demo, with the real registry and directories |
 | A real x64 Windows PC | Before a release, by hand | The checklist below |
+
+The download tests for 0.2 use a local server and do not reach the internet. Delta updates of large files are tested locally with a real open source game, whose files go into neither the repository nor CI.
 
 Wine and Windows virtual machines are not used. CI does not run macOS, so the tests have to be run locally before pushing.
 
@@ -157,3 +229,5 @@ The file system is not mocked. Tests use temporary directories, passed in throug
 - Whether the window opens in virtual machines, over remote desktop and on old graphics cards. If it cannot, fall back to native dialogs.
 - How the native dialogs look on macOS.
 - Signing with a real certificate and notarizing on macOS. So far only ad-hoc signing has been tested.
+- The average size of a chunk. Before the format is released, compare how much is downloaded and in how many requests, using real apps.
+- Whether the window, signing and notarizing work on macOS when the installer runs on its own, outside an `.app`. Updating itself needs this.

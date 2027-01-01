@@ -2,7 +2,7 @@
 
 [English](CONTRIBUTING.md) | [中文](CONTRIBUTING.zh.md)
 
-Read [ARCHITECTURE.md](ARCHITECTURE.md) first. It says what each crate does, which rules the engine follows, and what the first version leaves out.
+Read [ARCHITECTURE.md](ARCHITECTURE.md) first. It says what each crate does, which rules the engine follows, and what is left out for now.
 
 ## Naming
 

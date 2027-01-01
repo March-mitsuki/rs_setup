@@ -2,7 +2,7 @@
 
 [English](CONTRIBUTING.md) | [中文](CONTRIBUTING.zh.md)
 
-请先读 [ARCHITECTURE.zh.md](ARCHITECTURE.zh.md)。里面说明了各个 crate 的职责、引擎遵守的规则，以及第一版不做什么。
+请先读 [ARCHITECTURE.zh.md](ARCHITECTURE.zh.md)。里面说明了各个 crate 的职责、引擎遵守的规则，以及暂时不做什么。
 
 ## 命名
 
