@@ -9,7 +9,9 @@ use crate::cache::{Cache, is_chunk};
 use crate::installed::Installed;
 use crate::release::Chunk;
 use crate::setup::Contents;
-use crate::{Entry, EntryKind, Error, Event, Observer, Payload, RelPath, Release, Result, files};
+use crate::{
+    Components, Entry, EntryKind, Error, Event, Observer, Payload, RelPath, Release, Result, files,
+};
 
 const CHUNK: usize = 256 * 1024;
 
@@ -18,6 +20,7 @@ const CHUNK: usize = 256 * 1024;
 /// that are installed, and the rest from the cache.
 pub(crate) fn unpack(
     contents: &Contents,
+    components: &Components,
     cache: Option<&Cache>,
     install_dir: &Path,
     root: &Path,
@@ -26,7 +29,11 @@ pub(crate) fn unpack(
 ) -> Result<()> {
     let manifest = contents.manifest();
     fs::create_dir(root).map_err(Error::io(root))?;
-    for entry in &manifest.entries {
+    let entries = || {
+        let entries = manifest.entries.iter();
+        entries.filter(|entry| entry.is_wanted(components))
+    };
+    for entry in entries() {
         if entry.kind == EntryKind::Dir {
             let path = entry.path.under(root);
             fs::create_dir(&path).map_err(Error::io(path))?;
@@ -35,11 +42,12 @@ pub(crate) fn unpack(
 
     let mut writer = Writer {
         observer,
+        components,
         root,
         uninstaller,
         uninstaller_entry: manifest.uninstaller.as_ref(),
         done: 0,
-        total: manifest.size(),
+        total: manifest.size_with(components),
     };
     match contents {
         Contents::Payload(payload) => from_payload(payload, &mut writer)?,
@@ -50,7 +58,7 @@ pub(crate) fn unpack(
     }
 
     // Last, so that no file can be written through a symlink.
-    for entry in &manifest.entries {
+    for entry in entries() {
         if let EntryKind::Symlink { target } = &entry.kind {
             if !entry.path.contains_link(target) {
                 return Err(damaged(&entry.path, "links to something outside"));
@@ -70,6 +78,9 @@ fn from_payload(payload: &Payload, writer: &mut Writer<'_>) -> Result<()> {
         let given = entry;
         let entry = expected.next().filter(|expected| *expected == given);
         let entry = entry.ok_or_else(|| damaged(&given.path, "is out of order"))?;
+        if !entry.is_wanted(writer.components) {
+            return Ok(());
+        }
         writer.write(entry, &mut |data| {
             data.resize(CHUNK, 0);
             let read = contents.read(data);
@@ -94,7 +105,8 @@ fn from_release(
     let installed =
         installed.filter(|i| i.install_dir == install_dir && i.chunk_size == release.chunk_size);
     let mut sources = Sources::new(cache, installed.as_ref());
-    for (entry, chunks) in release.manifest.files().zip(&release.files) {
+    let files = release.manifest.files().zip(&release.files);
+    for (entry, chunks) in files.filter(|(entry, _)| entry.is_wanted(writer.components)) {
         let mut chunks = chunks.iter().map(|i| &release.chunks[*i as usize]);
         let old = entry.path.under(install_dir);
         // The uninstaller is a copy, because it may be the program that is
@@ -185,6 +197,7 @@ fn unreadable(path: &Path, error: io::Error) -> Error {
 
 struct Writer<'a> {
     observer: &'a mut dyn Observer,
+    components: &'a Components,
     root: &'a Path,
     uninstaller: &'a Path,
     uninstaller_entry: Option<&'a Entry>,

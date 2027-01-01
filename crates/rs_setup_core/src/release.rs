@@ -180,6 +180,7 @@ mod tests {
     fn release() -> Release {
         let entry = |path, size| Entry {
             path: RelPath::new(path).unwrap(),
+            component: None,
             kind: EntryKind::File {
                 size,
                 sha256: "0".repeat(64),
@@ -198,6 +199,7 @@ mod tests {
             manifest: Manifest {
                 app_id: "com.example.demo".into(),
                 version: "1.0.0".parse().unwrap(),
+                components: Vec::new(),
                 entries: vec![entry("a", 30), entry("empty", 0)],
                 uninstaller: None,
                 uninstall_only: false,

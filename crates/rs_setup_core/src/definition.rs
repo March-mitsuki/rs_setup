@@ -1,7 +1,7 @@
 use std::collections::HashSet;
 use std::path::PathBuf;
 
-use crate::{Action, Error, Fetcher, PublicKey, RelPath, Result};
+use crate::{Action, Error, Fetcher, PublicKey, RelPath, Result, Runtime};
 
 /// What is being installed, apart from its files.
 ///
@@ -17,6 +17,7 @@ pub struct Definition {
     pub(crate) default_install_dir: Option<PathBuf>,
     pub(crate) public_keys: Vec<PublicKey>,
     pub(crate) fetcher: Option<Box<dyn Fetcher>>,
+    pub(crate) runtimes: Vec<Runtime>,
     pub(crate) actions: Vec<Box<dyn Action>>,
     pub(crate) retired: Vec<Box<dyn Action>>,
     #[cfg(windows)]
@@ -36,6 +37,7 @@ impl Definition {
             default_install_dir: None,
             public_keys: Vec::new(),
             fetcher: None,
+            runtimes: Vec::new(),
             actions: Vec::new(),
             retired: Vec::new(),
             #[cfg(windows)]
@@ -79,6 +81,13 @@ impl Definition {
     /// Downloads with this what an installer does not contain.
     pub fn fetcher(mut self, fetcher: impl Fetcher + 'static) -> Self {
         self.fetcher = Some(Box::new(fetcher));
+        self
+    }
+
+    /// Installs this first if it is missing. It needs a
+    /// [`fetcher`](Self::fetcher), even if the installer contains the app.
+    pub fn runtime(mut self, runtime: Runtime) -> Self {
+        self.runtimes.push(runtime);
         self
     }
 
@@ -135,6 +144,20 @@ impl Definition {
             if !ids.insert(action.id()) {
                 return invalid(format!("the action {:?} is there twice", action.id()));
             }
+        }
+        let mut ids = HashSet::new();
+        for runtime in &self.runtimes {
+            // It names a file.
+            let id = &runtime.id;
+            if id.contains('/') || RelPath::new(&**id).is_err() {
+                return invalid(format!("{id:?} cannot be used as a file name"));
+            }
+            if !ids.insert(id) {
+                return invalid(format!("the runtime {id:?} is there twice"));
+            }
+        }
+        if !self.runtimes.is_empty() && self.fetcher.is_none() {
+            return invalid("runtimes need a fetcher".into());
         }
         Ok(())
     }

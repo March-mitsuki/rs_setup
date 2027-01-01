@@ -51,6 +51,23 @@ pub fn write_pack(
     writer.flush()
 }
 
+/// Like [`write_pack`], for the contents of a `.manifest` instead of files.
+pub(crate) fn write_release(release: &[u8], out: &mut File) -> io::Result<()> {
+    // In front, because nothing may follow the release.
+    let end = out.stream_position()? + release.len() as u64;
+    let padding = vec![0; (end.next_multiple_of(ALIGNMENT) - end) as usize];
+    let footer = Footer {
+        codec: Codec::Release,
+        data_len: 0,
+        manifest_len: release.len() as u64,
+        manifest_sha256: Sha256::digest(release).into(),
+    };
+    for part in [&padding, &HEADER[..], release, &footer.encode()] {
+        out.write_all(part)?;
+    }
+    Ok(())
+}
+
 /// Appends a pack to a program. The program has to be signed afterwards, not
 /// before.
 pub fn attach(
@@ -59,12 +76,20 @@ pub fn attach(
     open: impl FnMut(&Entry) -> io::Result<File>,
     level: i32,
 ) -> Result<()> {
+    append(program, |file| write_pack(manifest, open, level, file))
+}
+
+/// Lets `write` add a pack to the end of a program.
+pub(crate) fn append(
+    program: &Path,
+    write: impl FnOnce(&mut File) -> io::Result<()>,
+) -> Result<()> {
     let file = OpenOptions::new().read(true).write(true).open(program);
     let mut file = file.map_err(io_error(program))?;
     if Layout::read(&mut file).map_err(io_error(program))?.signed {
         return Err(Error::AlreadySigned(program.into()));
     }
     file.seek(SeekFrom::End(0)).map_err(io_error(program))?;
-    write_pack(manifest, open, level, &mut file).map_err(io_error(program))?;
+    write(&mut file).map_err(io_error(program))?;
     file.sync_all().map_err(io_error(program))
 }

@@ -25,6 +25,12 @@ impl Files {
         self.0.iter().filter(|(path, _)| *path != UNINSTALLER)
     }
 
+    /// Everything in `optional_<id>` belongs to the component `<id>`.
+    fn component(&self, path: &str) -> Option<String> {
+        let id = path.split('/').next()?.strip_prefix("optional_")?;
+        Some(id.into())
+    }
+
     pub fn manifest(&self, version: &str) -> Manifest {
         let entry = |(path, contents): &(&str, &str)| {
             let kind = if path.ends_with('/') {
@@ -41,11 +47,17 @@ impl Files {
                 }
             };
             let path = RelPath::new(path.trim_end_matches('/')).unwrap();
-            Entry { path, kind }
+            let component = self.component(path.as_str());
+            Entry {
+                path,
+                component,
+                kind,
+            }
         };
         Manifest {
             app_id: ID.into(),
             version: version.parse().unwrap(),
+            components: Vec::new(),
             entries: self.app().map(entry).collect(),
             uninstaller: self
                 .0

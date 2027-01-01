@@ -3,7 +3,7 @@
 //! Only the cache is written, so this can happen while the app is running and
 //! be stopped at any time. What has arrived stays there.
 
-use std::collections::{HashSet, VecDeque};
+use std::collections::{BTreeSet, HashSet, VecDeque};
 use std::ffi::OsString;
 use std::fmt;
 use std::fs::{self, File, OpenOptions};
@@ -16,7 +16,7 @@ use crate::cache::{Cache, unpack_chunk};
 use crate::installed::Installed;
 use crate::release::{Chunk, is_sha256};
 use crate::setup::Contents;
-use crate::{Error, Event, Observer, Plan, RelPath, Result, files};
+use crate::{Error, Event, Observer, Plan, RelPath, Release, Result, files};
 
 /// Asking for two chunks at once saves a round trip, which is worth this many
 /// bytes between them that nobody needs.
@@ -92,7 +92,12 @@ enum Target {
         cache: Arc<Cache>,
     },
     /// Written to a file next to it until it is complete.
-    File { path: PathBuf, sha256: String },
+    File {
+        path: PathBuf,
+        sha256: String,
+        /// Set if the file is in it, which keeps it locked.
+        _cache: Option<Arc<Cache>>,
+    },
 }
 
 #[derive(Debug, Default)]
@@ -113,22 +118,45 @@ impl Plan<'_> {
     /// Finds out what has to be downloaded. For that it reads every installed
     /// file, which takes a while if there are many.
     ///
-    /// Nothing has to be if the installer has a [`Payload`](crate::Payload).
+    /// An installer with a [`Payload`](crate::Payload) only needs the
+    /// [`Runtime`](crate::Runtime)s that are missing.
     pub fn fetch(&self, observer: &mut dyn Observer) -> Result<Fetch> {
         if let Some(conflict) = self.conflicts.first() {
             return Err(Error::Conflict(conflict.clone()));
         }
         let setup = self.setup;
-        let Contents::Release(release) = &setup.contents else {
-            return Ok(Fetch::default());
+        let mut fetch = Fetch::default();
+        let runtimes = setup.missing_runtimes();
+        let release = match &setup.contents {
+            Contents::Release(release) => Some(release),
+            Contents::Payload(_) if runtimes.is_empty() => return Ok(fetch),
+            Contents::Payload(_) => None,
         };
         let cache = Arc::new(Cache::open(setup.cache_dir())?);
-        let installed = Installed::scan(
-            &self.install_dir,
-            setup.uninstallers(),
-            release.chunk_size,
-            observer,
-        )?;
+        let progress = Arc::default();
+        for runtime in runtimes {
+            let path = cache.runtime_path(runtime);
+            let cache = Some(cache.clone());
+            fetch.add_file(runtime.download.clone(), path, cache, &progress, observer)?;
+        }
+        if let Some(release) = release {
+            self.fetch_release(release, &cache, &progress, &mut fetch, observer)?;
+        }
+        Ok(fetch)
+    }
+
+    fn fetch_release(
+        &self,
+        release: &Release,
+        cache: &Arc<Cache>,
+        progress: &Arc<Progress>,
+        fetch: &mut Fetch,
+        observer: &mut dyn Observer,
+    ) -> Result<()> {
+        let setup = self.setup;
+        let mut others = setup.uninstallers();
+        others.extend(setup.program.clone());
+        let installed = Installed::scan(&self.install_dir, others, release.chunk_size, observer)?;
         checkpoint(observer)?;
         cache.save_installed(&installed)?;
         checkpoint(observer)?;
@@ -137,10 +165,12 @@ impl Plan<'_> {
 
         let chunks = installed.files.iter().flat_map(|file| &file.chunks);
         let there: HashSet<_> = chunks.map(|(sha256, _)| &**sha256).collect();
-        let missing = release.chunks.iter();
-        let missing = missing.filter(|c| !there.contains(&*c.sha256) && !cache.has(c));
-        let mut fetch = Fetch::default();
-        let progress = Arc::default();
+        let wanted = release.manifest.files().zip(&release.files);
+        let wanted = wanted.filter(|(entry, _)| entry.is_wanted(&self.components));
+        // A set, because files can share chunks.
+        let wanted: BTreeSet<_> = wanted.flat_map(|(_, chunks)| chunks).collect();
+        let wanted = wanted.into_iter().map(|i| &release.chunks[*i as usize]);
+        let missing = wanted.filter(|c| !there.contains(&*c.sha256) && !cache.has(c));
         for range in merge(missing.cloned().collect()) {
             fetch.add(Request {
                 source: RequestSource::Pack(release.packs[range.pack as usize].clone()),
@@ -150,10 +180,10 @@ impl Plan<'_> {
                     chunks: range.chunks,
                     cache: cache.clone(),
                 },
-                progress: Arc::clone(&progress),
+                progress: progress.clone(),
             });
         }
-        Ok(fetch)
+        Ok(())
     }
 }
 
@@ -170,7 +200,7 @@ impl Fetch {
         let mut fetch = Self::default();
         let progress = Arc::default();
         for (download, path) in files {
-            fetch.add_file(download, path, &progress, observer)?;
+            fetch.add_file(download, path, None, &progress, observer)?;
         }
         Ok(fetch)
     }
@@ -179,6 +209,7 @@ impl Fetch {
         &mut self,
         download: Download,
         path: PathBuf,
+        cache: Option<Arc<Cache>>,
         progress: &Arc<Progress>,
         observer: &mut dyn Observer,
     ) -> Result<()> {
@@ -196,7 +227,11 @@ impl Fetch {
             source: RequestSource::Url(url),
             offset: offset.min(size),
             end: size,
-            target: Target::File { path, sha256 },
+            target: Target::File {
+                path,
+                sha256,
+                _cache: cache,
+            },
             progress: progress.clone(),
         };
         // It may have been stopped just before the end. If what is there turns
@@ -349,7 +384,7 @@ impl Request {
 
     /// Checks a file that was received and gives it its name.
     fn complete(&mut self, observer: &mut dyn Observer) -> Result<()> {
-        let Target::File { path, sha256 } = &self.target else {
+        let Target::File { path, sha256, .. } = &self.target else {
             return Ok(());
         };
         let part = part(path);
@@ -401,10 +436,21 @@ pub(crate) fn has_hash(
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(false),
         Err(e) => return Err(Error::io(path)(e)),
     };
+    is_contents(&mut file, path, size, sha256, observer)
+}
+
+/// Like [`has_hash`], for a file that is open.
+pub(crate) fn is_contents(
+    file: &mut File,
+    path: &Path,
+    size: u64,
+    sha256: &str,
+    observer: &mut dyn Observer,
+) -> Result<bool> {
     if file.metadata().map_err(Error::io(path))?.len() != size {
         return Ok(false);
     }
-    let hash = files::hash(&mut file, || checkpoint(observer));
+    let hash = files::hash(file, || checkpoint(observer));
     Ok(hash.map_err(Error::io(path))?? == sha256)
 }
 

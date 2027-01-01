@@ -32,6 +32,22 @@ pub struct Update {
     pub output: PathBuf,
 }
 
+impl Update {
+    /// The `.manifest` that [`write_update`] writes.
+    pub fn path(&self) -> PathBuf {
+        self.output.join(self.name("manifest"))
+    }
+
+    fn name(&self, suffix: &str) -> String {
+        let Manifest {
+            app_id, version, ..
+        } = &self.manifest;
+        // `+` means a space to some servers.
+        let version = version.to_string().replace('+', "_");
+        format!("{app_id}_{version}.{suffix}")
+    }
+}
+
 /// Writes `<app id>_<version>.manifest` and, if there are new chunks, a `.pack`
 /// with the same name. `open` finds the contents of each file.
 ///
@@ -44,13 +60,10 @@ pub fn write_update(
 ) -> Result<Release> {
     let manifest = &update.manifest;
     let app_id = &manifest.app_id;
-    // `+` means a space to some servers.
-    let version = manifest.version.to_string().replace('+', "_");
-    let name = |suffix| format!("{app_id}_{version}.{suffix}");
     let previous = update.previous.as_ref();
     let previous = previous.map(|path| Release::open(path, app_id, &update.keys));
     let previous = previous.transpose()?;
-    let pack_name = RelPath::new(name("pack")).map_err(rs_setup_core::Error::from)?;
+    let pack_name = RelPath::new(update.name("pack")).map_err(rs_setup_core::Error::from)?;
     let pack_output = pack_name.under(&update.output);
     if previous
         .as_ref()
@@ -59,7 +72,7 @@ pub fn write_update(
         return Err(Error::AlreadyReleased(pack_output));
     }
 
-    let output = update.output.join(name("manifest"));
+    let output = update.path();
     let work = work_dir(&output)?;
     let pack_path = work.path().join("pack");
     let pack = File::create_new(&pack_path).map_err(io_error(&pack_path))?;
@@ -88,7 +101,7 @@ pub fn write_update(
         .map_err(io_error(&pack_path))?;
     let release = packer.release;
 
-    let body_path = work.path().join(name("manifest"));
+    let body_path = work.path().join(update.name("manifest"));
     let json = serde_json::to_vec(&release).map_err(|e| io_error(&body_path)(e.into()))?;
     let body = zstd::encode_all(&*json, update.level).map_err(io_error(&body_path))?;
     fs::write(&body_path, &body).map_err(io_error(&body_path))?;

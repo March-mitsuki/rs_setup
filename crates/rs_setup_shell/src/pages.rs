@@ -102,6 +102,7 @@ pub fn ready<S>(ui: &mut Ui, cx: &mut PageCx<'_, S>) {
         PlanKind::Install => (cx.strings.ready_to_install, cx.strings.install),
         PlanKind::Upgrade => (cx.strings.ready_to_upgrade, cx.strings.upgrade),
         PlanKind::Repair => (cx.strings.ready_to_repair, cx.strings.repair),
+        PlanKind::Modify => (cx.strings.ready_to_modify, cx.strings.modify),
         PlanKind::Downgrade => (cx.strings.ready_to_downgrade, cx.strings.install),
     };
     cx.next_label(label);

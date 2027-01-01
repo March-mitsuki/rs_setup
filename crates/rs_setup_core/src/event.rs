@@ -33,6 +33,11 @@ pub enum Event {
     File(PathBuf),
     /// The engine started applying or reverting this action.
     Action(String),
+    /// The engine started installing this runtime.
+    Runtime(String),
+    /// This runtime only works after the computer was restarted. Nothing
+    /// restarts it.
+    RestartNeeded(String),
     /// The run failed and the changes made so far are being undone.
     RollingBack,
     /// The run succeeded, but something could not be cleaned up. The next run

@@ -74,6 +74,13 @@ pub enum Error {
     OutdatedPlan,
     #[error("{} is in use", .0.display())]
     InUse(PathBuf),
+    #[error("there is no component {0:?}")]
+    UnknownComponent(String),
+    #[error("the installer of {id:?} failed: {status}")]
+    Runtime {
+        id: String,
+        status: std::process::ExitStatus,
+    },
     /// The installed version applied an action this installer knows nothing about.
     #[error("no code to revert the action {0:?}; declare it as retired")]
     UnknownAction(String),

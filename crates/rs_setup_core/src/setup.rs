@@ -6,8 +6,8 @@ use semver::Version;
 use crate::cli::{Args, Log, Logged};
 use crate::lock::Lock;
 use crate::{
-    Action, Conflict, Definition, Error, Locations, Manifest, Observer, Payload, Plan, PlanKind,
-    Receipt, Release, Result, engine, files, os,
+    Action, Component, Components, Conflict, Definition, Error, Locations, Manifest, Observer,
+    Payload, Plan, PlanKind, Receipt, Release, Result, Runtime, engine, files, os, pack, payload,
 };
 
 /// An app's installer: its [`Definition`] together with its [`Payload`], or with
@@ -17,12 +17,15 @@ pub struct Setup {
     pub(crate) definition: Definition,
     pub(crate) contents: Contents,
     pub(crate) locations: Locations,
+    /// The running installer. The uninstaller is almost the same program, so it
+    /// does not have to be downloaded.
+    pub(crate) program: Option<PathBuf>,
 }
 
 /// Where the files come from.
 #[derive(Debug)]
 pub(crate) enum Contents {
-    Payload(Payload),
+    Payload(Box<Payload>),
     Release(Box<Release>),
 }
 
@@ -68,6 +71,9 @@ pub struct Options {
     pub replace_unknown: bool,
     /// Agree to replace a newer version.
     pub allow_downgrade: bool,
+    /// Which components to add or remove. The others stay as they are. New ones
+    /// are installed if [`Component::default`] says so.
+    pub components: Components,
     /// Which of the shortcuts in the definition to create. `None` creates all of
     /// them, except those the user declined last time.
     #[cfg(windows)]
@@ -75,13 +81,24 @@ pub struct Options {
 }
 
 impl Setup {
-    /// Uses the payload attached to the running installer.
+    /// Uses what `rs_setup_bundle` gave to the running installer: the app, or
+    /// the release to download. If there is nothing, such as during development,
+    /// the error is [`Error::NoPayload`].
     pub fn open(definition: Definition) -> Result<Self> {
-        Self::new(
-            definition,
-            Payload::from_current_exe()?,
-            Locations::current_user()?,
-        )
+        let pack = payload::own_pack()?;
+        let mut setup = Self::open_file(definition, &pack, Locations::current_user()?)?;
+        setup.program = std::env::current_exe().ok();
+        Ok(setup)
+    }
+
+    /// Like [`open`](Self::open), for another installer.
+    pub fn open_file(definition: Definition, path: &Path, locations: Locations) -> Result<Self> {
+        match pack::Contents::open(path)? {
+            pack::Contents::Files(manifest, pack) => {
+                Self::new(definition, Payload::new(*manifest, pack), locations)
+            }
+            pack::Contents::Release(release) => Self::from_release(definition, &release, locations),
+        }
     }
 
     pub fn new(definition: Definition, payload: Payload, locations: Locations) -> Result<Self> {
@@ -94,8 +111,9 @@ impl Setup {
         }
         Ok(Self {
             definition,
-            contents: Contents::Payload(payload),
+            contents: Contents::Payload(Box::new(payload)),
             locations,
+            program: None,
         })
     }
 
@@ -114,6 +132,7 @@ impl Setup {
             definition,
             contents: Contents::Release(Box::new(release)),
             locations,
+            program: None,
         })
     }
 
@@ -125,6 +144,47 @@ impl Setup {
     /// files to install.
     pub fn uninstall_only(&self) -> bool {
         self.manifest().uninstall_only
+    }
+
+    /// What users can leave out.
+    pub fn components(&self) -> &[Component] {
+        &self.manifest().components
+    }
+
+    /// How many bytes a component adds.
+    pub fn component_size(&self, id: &str) -> u64 {
+        self.manifest().component_size(id)
+    }
+
+    /// Whether installing with these options installs the component.
+    pub fn wants_component(&self, options: &Options, id: &str) -> bool {
+        let previous = self.receipt().ok().flatten();
+        let wanted = self.wanted_components(options, previous.as_ref());
+        wanted.is_ok_and(|wanted| wanted.get(id) == Some(&true))
+    }
+
+    fn wanted_components(
+        &self,
+        options: &Options,
+        previous: Option<&Receipt>,
+    ) -> Result<Components> {
+        let known = |id: &&String| self.components().iter().any(|c| c.id == **id);
+        if let Some(unknown) = options.components.keys().find(|id| !known(id)) {
+            return Err(Error::UnknownComponent(unknown.clone()));
+        }
+        let wanted = self.components().iter().map(|component| {
+            let id = &component.id;
+            let previous = || previous.and_then(|p| p.components.get(id));
+            let wanted = options.components.get(id).or_else(previous);
+            (id.clone(), wanted.copied().unwrap_or(component.default))
+        });
+        Ok(wanted.collect())
+    }
+
+    /// The runtimes that are missing.
+    pub(crate) fn missing_runtimes(&self) -> Vec<&Runtime> {
+        let runtimes = self.definition.runtimes.iter();
+        runtimes.filter(|runtime| !runtime.is_installed()).collect()
     }
 
     /// The shortcuts in the definition.
@@ -232,10 +292,12 @@ impl Setup {
         // Shortcuts and registry entries want plain backslashes on Windows.
         let install_dir = std::path::absolute(&install_dir).map_err(Error::io(&install_dir))?;
 
+        let components = self.wanted_components(options, previous.as_ref())?;
         let mut conflicts = Vec::new();
         let kind = match &detected {
             Detected::NotInstalled => PlanKind::Install,
             Detected::Older(_) => PlanKind::Upgrade,
+            Detected::Same(receipt) if receipt.components != components => PlanKind::Modify,
             Detected::Same(_) => PlanKind::Repair,
             Detected::Newer(receipt) => {
                 if !options.allow_downgrade {
@@ -256,7 +318,8 @@ impl Setup {
             existed,
             kind,
             install_dir,
-            size: self.manifest().size(),
+            size: self.manifest().size_with(&components),
+            components,
             conflicts,
         })
     }

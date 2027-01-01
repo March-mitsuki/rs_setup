@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::system::SystemItem;
-use crate::{Error, Result, files};
+use crate::{Components, Error, Result, files};
 
 /// What is installed. It is written last, so having one means the installation
 /// succeeded.
@@ -22,6 +22,9 @@ pub struct Receipt {
     pub retired: Vec<ActionRecord>,
     /// What was written to the rest of the system, such as shortcuts.
     pub(crate) system: Vec<SystemItem>,
+    /// Which components are installed and which are not.
+    #[serde(default)]
+    pub components: Components,
     /// The shortcuts the user did not want.
     #[cfg(windows)]
     #[serde(default)]

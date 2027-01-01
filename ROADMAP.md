@@ -48,11 +48,11 @@ A local directory stands in for the server. Nothing uses the network yet.
 
 - [x] `rs_setup_fetch` downloads in parallel, resumes, cancels and retries, and its HTTP client can be replaced
 - [x] When the server disconnects, returns wrong contents or does not support Range, the error is clear and the cache stays intact
-- [ ] The bundler makes the offline installer, the online installer and the update files in one run
+- [x] The bundler makes the offline installer, the online installer and the update files in one run
 - [ ] The online installer installs, upgrades, repairs and uninstalls on both platforms
-- [ ] Components: chosen when installing, added and removed later, and kept when upgrading
-- [ ] The bundler refuses components inside an `.app`
-- [ ] Runtimes: downloaded, checked and run, skipped if already there, and kept when uninstalling
+- [x] Components: chosen when installing, added and removed later, and kept when upgrading
+- [x] The bundler refuses components inside an `.app`
+- [x] Runtimes: downloaded, checked and run, skipped if already there, and kept when uninstalling
 - [x] Downloading can be used on its own
 - [ ] Shell: a page to choose components, and the download's progress, speed, pausing and retrying
 - [ ] The SuperTuxKart example makes its offline and online installers and upgrades from one version to the next, on both platforms

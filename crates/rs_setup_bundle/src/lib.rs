@@ -3,12 +3,17 @@
 //!
 //! [`windows_setup`] makes a single `setup.exe` and [`macos_dmg`] a `.dmg`. Both
 //! start from a program of your own that uses `rs_setup`, and call a function of
-//! your own whenever something has to be signed. [`write_update`] makes what
-//! installed apps download instead.
+//! your own whenever something has to be signed.
+//!
+//! With [`Bundle::online`], the same run also makes an installer that downloads
+//! the app, and the files to upload for it and for updates. [`write_update`] makes
+//! only those files.
 
+mod components;
 // It only runs on macOS, but docs.rs should show it.
 #[cfg(any(target_os = "macos", docsrs))]
 mod macos;
+mod online;
 mod pack;
 mod scan;
 mod update;
@@ -20,8 +25,10 @@ use std::{fs, io};
 use semver::Version;
 use walkdir::WalkDir;
 
+pub use components::{Component, add_components};
 #[cfg(any(target_os = "macos", docsrs))]
 pub use macos::{MacosInstaller, macos_dmg};
+pub use online::Online;
 pub use pack::{attach, write_pack};
 pub use scan::scan;
 pub use update::{Update, write_update};
@@ -39,10 +46,15 @@ pub struct Bundle {
     /// The app: a directory whose contents become the install directory, or an
     /// `.app` on macOS.
     pub app: PathBuf,
+    /// What users can leave out. An `.app` cannot have any.
+    pub components: Vec<Component>,
     /// For zstd, from 1 to 19. Higher is smaller but slower.
     pub level: i32,
-    /// Where to write the result. It replaces what is there.
+    /// Where to write the installer that contains the app. It replaces what is
+    /// there.
     pub output: PathBuf,
+    /// Also makes an installer that downloads the app.
+    pub online: Option<Online>,
 }
 
 /// What a signing function is asked to sign, in this order.
@@ -56,6 +68,8 @@ pub enum Artifact {
     Uninstaller,
     /// The `setup.exe`, or the `.app` in the macOS `.dmg`.
     Installer,
+    /// Like [`Installer`](Self::Installer), for the one that downloads the app.
+    OnlineInstaller,
     /// macOS only. Notarize this one: it covers everything inside.
     Dmg,
     /// The list of files and chunks of an [`Update`]. It is not signed in place:
@@ -77,6 +91,12 @@ pub enum Error {
     /// Signatures cover the whole file, so the payload has to be there first.
     #[error("{} is already signed", .0.display())]
     AlreadySigned(PathBuf),
+    #[error("the component {id:?} {problem}")]
+    Component { id: String, problem: String },
+    /// Its signature covers every file, so it breaks if one is missing. Install
+    /// what is optional separately, outside the `.app`.
+    #[error("an .app cannot have components")]
+    ComponentsInApp,
     /// A pack with this name has chunks that users may still need.
     #[error("{} belongs to a version that was already released", .0.display())]
     AlreadyReleased(PathBuf),

@@ -17,8 +17,8 @@ use crate::setup::Contents;
 use crate::system::{Content, Place, SystemItem};
 use crate::unpack::unpack;
 use crate::{
-    Action, ActionCx, ActionRecord, Blocked, Decision, Error, Event, Observer, Options, Plan,
-    Receipt, Result, Setup, files,
+    Action, ActionCx, ActionRecord, Blocked, Decision, Error, Event, Observer, Plan, Receipt,
+    Result, Setup, files,
 };
 
 pub(crate) fn install(plan: &Plan<'_>, observer: &mut dyn Observer) -> Result<Receipt> {
@@ -53,7 +53,7 @@ pub(crate) fn install(plan: &Plan<'_>, observer: &mut dyn Observer) -> Result<Re
         observer,
         cache,
     };
-    match run.install(&plan.options) {
+    match run.install(plan) {
         Ok(receipt) => run.finish_install(receipt),
         Err(cause) => Err(run.fail(cause)),
     }
@@ -123,7 +123,7 @@ struct Run<'a> {
 }
 
 impl Run<'_> {
-    fn install(&mut self, options: &Options) -> Result<Receipt> {
+    fn install(&mut self, plan: &Plan<'_>) -> Result<Receipt> {
         self.checkpoint()?;
         let begin = self.journal.begin.clone();
         let staging = self.staging();
@@ -136,6 +136,7 @@ impl Run<'_> {
         let uninstaller = setup.uninstaller_path(&begin.run);
         unpack(
             &setup.contents,
+            &plan.components,
             self.cache.as_ref(),
             &begin.install_dir,
             &staging,
@@ -144,6 +145,11 @@ impl Run<'_> {
         )?;
         os::current::check(&setup.definition, &staging)?;
         self.checkpoint()?;
+        for runtime in setup.missing_runtimes() {
+            let cache = self.cache.as_ref().ok_or(Error::NotFetched)?;
+            runtime.run(&cache.runtime_path(runtime), self.observer)?;
+            self.checkpoint()?;
+        }
 
         if begin.existed {
             self.wait_until_closed()?;
@@ -154,7 +160,8 @@ impl Run<'_> {
         let installation = Installation {
             definition: &setup.definition,
             manifest,
-            options,
+            options: &plan.options,
+            size: plan.size,
             previous,
             install_dir: &begin.install_dir,
             uninstaller: manifest.uninstaller.as_ref().map(|_| &*uninstaller),
@@ -201,6 +208,7 @@ impl Run<'_> {
             retired: retired.cloned().collect(),
             actions,
             system,
+            components: plan.components.clone(),
             #[cfg(windows)]
             declined_shortcuts,
             parents,

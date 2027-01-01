@@ -17,6 +17,7 @@ pub fn scan(root: &Path, app_id: impl Into<String>, version: Version) -> io::Res
         let path = item.path().strip_prefix(root).map_err(io::Error::other)?;
         entries.push(Entry {
             path: portable(path)?,
+            component: None,
             kind: kind(item.path(), path)?,
         });
     }
@@ -31,6 +32,7 @@ pub fn scan(root: &Path, app_id: impl Into<String>, version: Version) -> io::Res
     Ok(Manifest {
         app_id: app_id.into(),
         version,
+        components: Vec::new(),
         entries,
         uninstaller: None,
         uninstall_only: false,
@@ -42,6 +44,7 @@ pub(crate) fn scan_file(file: &Path, path: &str) -> io::Result<Entry> {
     let path = Path::new(path);
     Ok(Entry {
         path: portable(path)?,
+        component: None,
         kind: kind(file, path)?,
     })
 }

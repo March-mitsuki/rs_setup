@@ -3,7 +3,7 @@ use std::path::PathBuf;
 
 use semver::Version;
 
-use crate::{Observer, Options, Receipt, Result, Setup, engine};
+use crate::{Components, Observer, Options, Receipt, Result, Setup, engine};
 
 /// What a run would change. Making a plan does not touch the system, so a UI
 /// can show it before asking the user to go ahead.
@@ -17,6 +17,8 @@ pub struct Plan<'a> {
     pub kind: PlanKind,
     /// All of this directory will be replaced.
     pub install_dir: PathBuf,
+    /// Every component, and whether it will be installed.
+    pub components: Components,
     /// Total size of the new files, in bytes. An upgrade needs up to this
     /// much more space while it runs.
     pub size: u64,
@@ -31,6 +33,8 @@ pub enum PlanKind {
     Upgrade,
     /// Install the same version again.
     Repair,
+    /// Install the same version with other components.
+    Modify,
     Downgrade,
 }
 

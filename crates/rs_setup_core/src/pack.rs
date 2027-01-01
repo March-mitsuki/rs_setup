@@ -7,6 +7,9 @@
 //! On Windows this is appended to the installer program. Signing the program
 //! covers it, and puts the signature after it. On macOS it is a file of its own
 //! inside the installer's `.app`.
+//!
+//! An online installer has no files. In place of the manifest there is the
+//! signed `.manifest` of its [`Release`](crate::Release).
 
 use std::fmt;
 use std::fs::File;
@@ -30,7 +33,10 @@ pub const MACOS_PATH: &str = "Resources/payload.pack";
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u8)]
 pub enum Codec {
+    /// The files, compressed with zstd.
     Zstd = 1,
+    /// No files, but a release to download.
+    Release = 2,
 }
 
 /// The last bytes of a pack. Everything else is found from here.
@@ -62,9 +68,11 @@ impl Footer {
         if bytes[56..] != MAGIC {
             return None;
         }
-        if (bytes[48], bytes[49]) != (Codec::Zstd as u8, VERSION) {
-            return Some(Err(damaged("its format is unknown")));
-        }
+        let codec = match (bytes[48], bytes[49]) {
+            (1, VERSION) => Codec::Zstd,
+            (2, VERSION) => Codec::Release,
+            _ => return Some(Err(damaged("its format is unknown"))),
+        };
         let number = |at: usize| {
             let bytes = bytes[at..at + 8].iter().rev();
             bytes.fold(0, |number, byte| number << 8 | u64::from(*byte))
@@ -72,7 +80,7 @@ impl Footer {
         let mut manifest_sha256 = [0; 32];
         manifest_sha256.copy_from_slice(&bytes[16..48]);
         Some(Ok(Self {
-            codec: Codec::Zstd,
+            codec,
             data_len: number(0),
             manifest_len: number(8),
             manifest_sha256,
@@ -89,8 +97,17 @@ pub struct Pack {
     data_len: u64,
 }
 
-impl Pack {
-    pub fn open(path: &Path) -> Result<(Manifest, Self)> {
+/// What an installer carries.
+#[derive(Clone, Debug)]
+pub enum Contents {
+    Files(Box<Manifest>, Pack),
+    /// The contents of a `.manifest`, whose signature was not checked yet.
+    Release(Vec<u8>),
+}
+
+impl Contents {
+    /// Opens a pack, or a program with one attached.
+    pub fn open(path: &Path) -> Result<Self> {
         let mut file = File::open(path).map_err(Error::io(path))?;
         let layout = Layout::read(&mut file).map_err(Error::io(path))?;
         let Some((footer, footer_start)) =
@@ -115,16 +132,19 @@ impl Pack {
         if Sha256::digest(&manifest)[..] != footer.manifest_sha256 {
             return Err(damaged("its list of files was changed"));
         }
+        if footer.codec == Codec::Release {
+            return Ok(Self::Release(manifest));
+        }
         let manifest = serde_json::from_slice(&manifest).map_err(|source| Error::Json {
             path: path.into(),
             source,
         })?;
-        let pack = Self {
+        let pack = Pack {
             path: path.into(),
             data_start,
             data_len: footer.data_len,
         };
-        Ok((manifest, pack))
+        Ok(Self::Files(Box::new(manifest), pack))
     }
 }
 

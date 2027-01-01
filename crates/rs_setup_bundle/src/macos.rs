@@ -1,14 +1,18 @@
 use std::fs::{self, File};
+use std::io;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::thread;
 use std::time::Duration;
 
 use plist::{Dictionary, Value};
+use rs_setup_core::Entry;
 use rs_setup_core::pack::MACOS_PATH;
 
+use crate::pack::write_release;
 use crate::{
-    Artifact, Bundle, Error, Result, Sign, copy_dir, io_error, scan, sign, work_dir, write_pack,
+    Artifact, Bundle, Error, Result, Sign, add_components, copy_dir, io_error, scan, sign,
+    work_dir, write_pack,
 };
 
 /// How the installer itself looks.
@@ -23,8 +27,9 @@ pub struct MacosInstaller {
     pub minimum_system_version: String,
 }
 
-/// Makes a `.dmg` with an installer `.app` inside, which holds the app.
-/// Only available on macOS.
+/// Makes a `.dmg` with an installer `.app` inside, which holds the app. Makes
+/// another one if the bundle is also [`online`](Bundle::online). Only available on
+/// macOS.
 pub fn macos_dmg(bundle: &Bundle, installer: &MacosInstaller, sign_with: Sign<'_>) -> Result<()> {
     let work = work_dir(&bundle.output)?;
     let name = bundle.app.file_name().unwrap_or("app".as_ref());
@@ -32,35 +37,80 @@ pub fn macos_dmg(bundle: &Bundle, installer: &MacosInstaller, sign_with: Sign<'_
     copy_dir(&bundle.app, &app)?;
     sign(sign_with, Artifact::App, &app)?;
     let manifest = scan(&app, &*bundle.app_id, bundle.version.clone());
-    let manifest = manifest.map_err(io_error(&app))?;
+    let mut manifest = manifest.map_err(io_error(&app))?;
+    add_components(&mut manifest, &bundle.components)?;
 
-    // Everything in here ends up in the `.dmg`.
-    let volume = work.path().join("volume");
-    let installer_app = volume.join(format!("{}.app", installer.name));
-    let contents = installer_app.join("Contents");
-    for dir in ["MacOS", "Resources"] {
-        let dir = contents.join(dir);
-        fs::create_dir_all(&dir).map_err(io_error(&dir))?;
+    let open = |entry: &Entry| File::open(entry.path.under(&app));
+    let dmg = Dmg {
+        bundle,
+        installer,
+        artifact: Artifact::Installer,
+        output: &bundle.output,
+    };
+    let write = |file: &mut File| write_pack(&manifest, open, bundle.level, file);
+    dmg.write(write, sign_with)?;
+
+    if let Some(online) = &bundle.online {
+        let release = online.write(bundle, &manifest, open, sign_with)?;
+        let dmg = Dmg {
+            artifact: Artifact::OnlineInstaller,
+            output: &online.output,
+            ..dmg
+        };
+        dmg.write(|file| write_release(&release, file), sign_with)?;
     }
-    let program = contents.join("MacOS").join(&installer.name);
-    fs::copy(&bundle.installer, &program).map_err(io_error(&bundle.installer))?;
-    if let Some(icon) = &installer.icon {
-        let target = contents.join("Resources/icon.icns");
-        fs::copy(icon, target).map_err(io_error(icon))?;
+    Ok(())
+}
+
+struct Dmg<'a> {
+    bundle: &'a Bundle,
+    installer: &'a MacosInstaller,
+    /// What the `.app` inside is.
+    artifact: Artifact,
+    output: &'a Path,
+}
+
+impl Dmg<'_> {
+    /// Calls `pack` to write what the installer carries.
+    fn write(
+        &self,
+        pack: impl FnOnce(&mut File) -> io::Result<()>,
+        sign_with: Sign<'_>,
+    ) -> Result<()> {
+        let Self {
+            bundle,
+            installer,
+            artifact,
+            output,
+        } = *self;
+        let work = work_dir(output)?;
+        // Everything in here ends up in the `.dmg`.
+        let volume = work.path().join("volume");
+        let installer_app = volume.join(format!("{}.app", installer.name));
+        let contents = installer_app.join("Contents");
+        for dir in ["MacOS", "Resources"] {
+            let dir = contents.join(dir);
+            fs::create_dir_all(&dir).map_err(io_error(&dir))?;
+        }
+        let program = contents.join("MacOS").join(&installer.name);
+        fs::copy(&bundle.installer, &program).map_err(io_error(&bundle.installer))?;
+        if let Some(icon) = &installer.icon {
+            let target = contents.join("Resources/icon.icns");
+            fs::copy(icon, target).map_err(io_error(icon))?;
+        }
+        write_info(bundle, installer, &contents.join("Info.plist"))?;
+
+        let path = contents.join(MACOS_PATH);
+        let mut file = File::create(&path).map_err(io_error(&path))?;
+        pack(&mut file).map_err(io_error(&path))?;
+        file.sync_all().map_err(io_error(&path))?;
+        sign(sign_with, artifact, &installer_app)?;
+
+        let dmg = work.path().join("installer.dmg");
+        create_dmg(&installer.name, &volume, &dmg)?;
+        sign(sign_with, Artifact::Dmg, &dmg)?;
+        fs::rename(&dmg, output).map_err(io_error(output))
     }
-    write_info(bundle, installer, &contents.join("Info.plist"))?;
-
-    let pack = contents.join(MACOS_PATH);
-    let mut file = File::create(&pack).map_err(io_error(&pack))?;
-    let open = |entry: &rs_setup_core::Entry| File::open(entry.path.under(&app));
-    write_pack(&manifest, open, bundle.level, &mut file).map_err(io_error(&pack))?;
-    file.sync_all().map_err(io_error(&pack))?;
-    sign(sign_with, Artifact::Installer, &installer_app)?;
-
-    let dmg = work.path().join("installer.dmg");
-    create_dmg(&installer.name, &volume, &dmg)?;
-    sign(sign_with, Artifact::Dmg, &dmg)?;
-    fs::rename(&dmg, &bundle.output).map_err(io_error(&bundle.output))
 }
 
 fn write_info(bundle: &Bundle, installer: &MacosInstaller, path: &Path) -> Result<()> {
@@ -86,7 +136,7 @@ fn write_info(bundle: &Bundle, installer: &MacosInstaller, path: &Path) -> Resul
     }
     info.insert("NSHighResolutionCapable".into(), Value::Boolean(true));
     let written = Value::Dictionary(info).to_file_xml(path);
-    written.map_err(|e| io_error(path)(std::io::Error::other(e)))
+    written.map_err(|e| io_error(path)(io::Error::other(e)))
 }
 
 fn create_dmg(name: &str, volume: &Path, output: &Path) -> Result<()> {

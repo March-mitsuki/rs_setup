@@ -37,8 +37,10 @@ impl Machine {
             version: "1.0.0".parse().unwrap(),
             installer: self.path("installer"),
             app: self.path("app"),
+            components: Vec::new(),
             level: 3,
             output: self.path("out/setup.exe"),
+            online: None,
         }
     }
 

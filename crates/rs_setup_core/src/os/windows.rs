@@ -307,6 +307,7 @@ fn installed_apps_entry(
         definition,
         manifest,
         install_dir,
+        size,
         ..
     } = installation;
     let uninstall = format!("\"{}\"", uninstaller.display());
@@ -322,7 +323,7 @@ fn installed_apps_entry(
     key.set("InstallLocation", install_dir);
     key.set("QuietUninstallString", format!("{uninstall} --silent"));
     key.set("UninstallString", uninstall);
-    let kilobytes = manifest.size().div_ceil(1024);
+    let kilobytes = size.div_ceil(1024);
     key.set_number("EstimatedSize", kilobytes.try_into().unwrap_or(u32::MAX));
     key.set_number("NoModify", 1);
     key.set_number("NoRepair", 1);

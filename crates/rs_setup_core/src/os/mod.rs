@@ -27,6 +27,8 @@ pub(crate) struct Installation<'a> {
     pub definition: &'a Definition,
     pub manifest: &'a Manifest,
     pub options: &'a Options,
+    /// Of the files, in bytes.
+    pub size: u64,
     pub previous: Option<&'a Receipt>,
     pub install_dir: &'a Path,
     /// Set if the payload has one.

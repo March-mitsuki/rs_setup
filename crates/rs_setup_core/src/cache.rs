@@ -14,7 +14,7 @@ use sha2::{Digest, Sha256};
 use crate::installed::Installed;
 use crate::lock::Lock;
 use crate::release::Chunk;
-use crate::{Error, Release, Result, files};
+use crate::{Error, Release, Result, Runtime, files};
 
 /// Nobody else uses the cache of this app while this exists.
 #[derive(Debug)]
@@ -33,8 +33,9 @@ impl Cache {
     }
 
     /// Everything that is deleted after installing.
-    pub(crate) fn contents(&self) -> [PathBuf; 2] {
-        [self.dir.join("chunks"), self.installed_path()]
+    pub(crate) fn contents(&self) -> [PathBuf; 3] {
+        let [chunks, runtimes] = ["chunks", "runtimes"].map(|name| self.dir.join(name));
+        [chunks, runtimes, self.installed_path()]
     }
 
     /// Only looks at the size, which is wrong if writing it was interrupted.
@@ -90,6 +91,12 @@ impl Cache {
     /// cannot be read.
     pub(crate) fn installed(&self) -> Option<Installed> {
         serde_json::from_slice(&fs::read(self.installed_path()).ok()?).ok()
+    }
+
+    /// Where the installer of a runtime goes.
+    pub(crate) fn runtime_path(&self, runtime: &Runtime) -> PathBuf {
+        let name = format!("{}{}", runtime.id, std::env::consts::EXE_SUFFIX);
+        self.dir.join("runtimes").join(name)
     }
 
     fn installed_path(&self) -> PathBuf {

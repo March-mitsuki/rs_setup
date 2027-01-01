@@ -24,6 +24,7 @@
 //! installer on Windows usually has no terminal to print to. The shell's
 //! `parse_args` shows them in a dialog.
 
+use std::collections::BTreeMap;
 use std::fmt::Display;
 use std::fs::{File, OpenOptions};
 use std::io::Write;
@@ -54,6 +55,12 @@ pub struct Args {
     /// Replace a newer version
     #[arg(long)]
     pub allow_downgrade: bool,
+    /// Add these components
+    #[arg(long, value_name = "ID", value_delimiter = ',')]
+    pub with: Vec<String>,
+    /// Remove these components
+    #[arg(long, value_name = "ID", value_delimiter = ',')]
+    pub without: Vec<String>,
     /// Let this process exit before changing anything
     #[arg(long, value_name = "PID")]
     pub wait_pid: Option<u32>,
@@ -68,7 +75,10 @@ pub struct Args {
 impl Args {
     pub fn options(&self) -> Options {
         let absolute = |dir: &PathBuf| std::path::absolute(dir).unwrap_or_else(|_| dir.clone());
+        let with = self.with.iter().map(|id| (id.clone(), true));
+        let without = self.without.iter().map(|id| (id.clone(), false));
         Options {
+            components: BTreeMap::from_iter(with.chain(without)),
             install_dir: self.dir.as_ref().map(absolute),
             replace_unknown: self.replace_unknown,
             allow_downgrade: self.allow_downgrade,
@@ -117,6 +127,10 @@ impl Log {
             Event::Checking { .. } | Event::Fetching { .. } | Event::Progress { .. } => {}
             Event::File(path) => self.line(format_args!("unpacking {}", path.display())),
             Event::Action(id) => self.line(format_args!("running action {id}")),
+            Event::Runtime(id) => self.line(format_args!("installing {id}")),
+            Event::RestartNeeded(id) => {
+                self.line(format_args!("{id} needs the computer to be restarted"));
+            }
             Event::RollingBack => self.line("rolling back"),
             Event::Warning(warning) => self.line(format_args!("warning: {warning}")),
         }
@@ -197,6 +211,15 @@ mod tests {
         let args = parse(&["--silent", "--dir", "a", "--silent", "--dir=b"]).unwrap();
         assert!(args.silent);
         assert_eq!(args.dir, Some("b".into()));
+    }
+
+    #[test]
+    fn components_can_be_listed_or_repeated() {
+        let args = ["--with", "a,b", "--without", "c", "--with", "d"];
+        let options = parse(&args).unwrap().options();
+        let expected = [("a", true), ("b", true), ("c", false), ("d", true)];
+        let expected = expected.map(|(id, wanted)| (id.to_owned(), wanted));
+        assert_eq!(options.components, expected.into());
     }
 
     #[test]

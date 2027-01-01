@@ -54,8 +54,10 @@ fn main() -> Result<()> {
         version,
         installer: program("demo"),
         app: make_app(&app, &program("demo_app"))?,
+        components: Vec::new(),
         level: 19,
         output: output.unwrap_or_else(|| package.join(OUTPUT)),
+        online: None,
     };
     make_installer(&bundle)?;
     let size = fs::metadata(&bundle.output)?.len() as f64 / 1_000_000.0;
