@@ -5,9 +5,10 @@
 用 Rust 制作原生安装器：一个事务式安装引擎，加一个可选的现成外壳（shell）。
 
 > **早期开发中。** 安装、升级、卸载和打包在 Windows 和 macOS 上都能用，但 API 还会变，也还没有在正式发布的应用上用过。
-> 设计见 [ARCHITECTURE.zh.md](ARCHITECTURE.zh.md)，接下来要做的在线安装和增量更新见 [ROADMAP.zh.md](ROADMAP.zh.md)。
+> 设计见 [ARCHITECTURE.zh.md](ARCHITECTURE.zh.md)，接下来要做的自更新和多份安装见 [ROADMAP.zh.md](ROADMAP.zh.md)。
 
 - **自己做 UI，或者不要 UI**：直接调用 `detect`、`plan` 和 `execute`。
+- **从网络安装和升级**：启用 `fetch` feature。打包时一次生成离线包、在线包和更新文件，用户只下载缺少的部分。
 - **使用现成的外壳**：启用 `shell` feature，把内置页面和你自己在 `egui::Ui` 上绘制的函数组合起来。
 
 **安装目录会被整个替换。** 升级、修复和卸载都会删掉里面的所有东西，所以你的应用必须把数据写在别处。详见[整体替换](ARCHITECTURE.zh.md#整体替换)。
@@ -21,7 +22,7 @@
 rs_setup = { version = "0.1", features = ["shell"] }
 ```
 
-[demo](examples/demo) 展示了完整的用法：[它的安装器](examples/demo/src/main.rs)，以及用 `rs_setup_bundle` 编写的[打包程序](examples/demo/src/bin/package.rs)。
+[demo](examples/demo) 展示了完整的用法：[它的安装器](examples/demo/src/main.rs)，以及用 `rs_setup_bundle` 编写的[打包程序](examples/demo/src/bin/package.rs)。在线安装、增量升级和组件见 [SuperTuxKart 示例](examples/supertuxkart/README.zh.md)。
 
 ## 试一试
 

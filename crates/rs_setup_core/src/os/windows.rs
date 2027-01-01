@@ -537,8 +537,10 @@ pub(crate) fn wait_for_exit(pid: u32, timeout: Duration) -> io::Result<bool> {
 pub(crate) fn launch(definition: &Definition, install_dir: &Path) -> io::Result<()> {
     let executable = definition.executable.as_ref();
     let executable = executable.ok_or(io::ErrorKind::Unsupported)?;
-    let mut command = Command::new(executable.under(install_dir));
-    command.current_dir(install_dir).spawn().map(drop)
+    let executable = executable.under(install_dir);
+    // The same as in the shortcuts.
+    let dir = executable.parent().unwrap_or(install_dir);
+    Command::new(&executable).current_dir(dir).spawn().map(drop)
 }
 
 #[cfg(test)]

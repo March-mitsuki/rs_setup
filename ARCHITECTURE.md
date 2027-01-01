@@ -39,14 +39,15 @@ The rule is the same on every platform. On macOS the install directory is the `.
 The order is:
 
 1. Unpack the new version into a staging directory next to the install directory, and check the hashes.
-2. Wait until no program runs from the install directory. If that takes too long, ask the `Observer`.
-3. Replace the old directory with the new one.
-4. Write shortcuts and registry entries, and record what was there before.
-5. Apply each `Action` in turn.
-6. Write the Receipt. The installation has now succeeded and is no longer rolled back.
-7. Revert the `Action`s the new version no longer uses, and delete the old directory. If it cannot be deleted, leave it for the next run.
+2. Install the runtimes that are missing.
+3. Wait until no program runs from the install directory. If that takes too long, ask the `Observer`.
+4. Replace the old directory with the new one.
+5. Write shortcuts and registry entries, and record what was there before.
+6. Apply each `Action` in turn.
+7. Write the Receipt. The installation has now succeeded and is no longer rolled back.
+8. Revert the `Action`s the new version no longer uses, and delete the old directory. If it cannot be deleted, leave it for the next run.
 
-If any of the first six steps fails, the previous state is restored. During an upgrade both versions are on the disk.
+If any of the first seven steps fails, the previous state is restored, except that runtimes stay once they are installed. During an upgrade both versions are on the disk.
 
 ### The install directory
 
@@ -87,7 +88,7 @@ Changing `PATH` is also up to the app. An installation is only a directory, and 
 
 ## Online installation and delta updates
 
-> This section is the design for 0.2. Delta updates work, but downloading them over the network and what comes after is not implemented yet. See [ROADMAP.md](ROADMAP.md) for the progress.
+> This section is the design for 0.2. Apps that update themselves and managing several installations are not implemented yet. The rest works. See [ROADMAP.md](ROADMAP.md) for the progress.
 
 ```text
 get the signed manifest → detect → plan → fetch → execute → Receipt
@@ -100,6 +101,8 @@ get the signed manifest → detect → plan → fetch → execute → Receipt
 - fetch scans the installed files first, and then reports how much there is to download. Scanning a large directory takes time, so a plan only gives the size once installed.
 - The cache is below `Locations::cache`, by default in `%LOCALAPPDATA%\rs_setup\<app id>\cache` or `~/Library/Caches/rs_setup/<app id>/cache`, and is emptied after installing or uninstalling. It can be deleted at any time, at the cost of downloading again.
 - The core does not know where the files come from. It says which parts of which packs it needs, and checks and keeps what it is given. `rs_setup_fetch` downloads them, and a directory can be used as it is.
+- `rs_setup_fetch` uses several connections at once. If one breaks or times out, or the server has a passing problem, it tries again and only gets what is still missing. If the server does not support Range or sends the wrong contents, it reports an error right away.
+- HTTPS relies on the system's certificates. The ready-made client prefers to agree on keys with X25519MLKEM768, which withstands quantum computers. Whether it is used is also up to the server.
 - fetch writes down where each installed chunk is, so execute does not search again. execute still checks every chunk it uses. If an installed file has changed since, or something in the cache is missing or damaged, it reports an error before changing the app, and fetching again gets what is missing now.
 
 ### Chunks
@@ -139,6 +142,8 @@ One packaging run can produce three things:
 - An **online installer** that contains only the installer and downloads the rest. It always installs its own version, because it only has that version's `Action`s
 - The **update files**: the manifest and the pack to upload to the server
 
+An online installer carries the signed manifest of its version, so it does not have to download that first. The server's URL is in the installer's code. On Windows the uninstaller is almost the same program as the installer, so the parts they share are taken from the installer instead of downloaded.
+
 ### Trust
 
 - Code signing covers the whole offline installer, but not what is downloaded, so the manifest has a signature of its own. The public key is in the `Definition`. There can be several, so that a key can be replaced.
@@ -155,9 +160,10 @@ When to check for updates, staged rollouts and release channels are up to the ap
 
 ### Components and runtimes
 
-- **Components** are optional parts of the app itself, such as language packs. The manifest says which component each file belongs to, `Options` choose which to install, and the Receipt records which were. Adding or removing one means installing again with other options. Upgrading keeps the choice, and components that are new get the developer's default.
+- **Components** are optional parts of the app itself, such as language packs. The manifest says which component each file belongs to, `Options` say which to add or remove, and the Receipt records which are installed. Adding or removing one means installing again with other options, which are `--with` and `--without` on the command line. Upgrading keeps the choice, and components that are new get the developer's default.
 - An `.app` cannot have components: its signature covers every file, so leaving one out breaks it. The bundler reports an error. On macOS, optional content has to be an installation of its own, in a directory outside the `.app`.
-- **Runtimes** are other people's installers, such as VC++. The `Definition` gives the URL and the hash, fetch downloads it, and an `Action` runs it, unless a function of the developer's finds that it is already there. If it needs a restart, the user is told, and nothing restarts by itself. Other programs may use it too, so uninstalling does not remove it.
+- **Runtimes** are other people's installers, such as VC++. The `Definition` gives the URL, the size and the hash. fetch downloads it, and it is run before the app is replaced, unless a function of the developer's finds that it is already there. If it needs a restart, the user is told, and nothing restarts by itself. Other programs may use it too, so it stays when the app is uninstalled or installing the app fails.
+- Offline installers do not contain runtimes, so one that is missing is still downloaded.
 
 ### Managing several installations
 

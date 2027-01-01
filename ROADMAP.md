@@ -56,7 +56,7 @@ A local directory stands in for the server. Nothing uses the network yet.
 - [x] Downloading can be used on its own
 - [x] Shell: a page to choose components, and the download's progress, speed, pausing and retrying
 - [ ] The SuperTuxKart example makes its offline and online installers and upgrades from one version to the next, on both platforms
-- [ ] On Windows its music and tracks are components that can be added and removed separately
+- [x] On Windows its music and tracks are components that can be added and removed separately
 
 ## Goal 6: the manager itself
 

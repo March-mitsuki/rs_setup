@@ -1,0 +1,31 @@
+[package]
+name = "supertuxkart"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+publish = false
+
+# The installer.
+[[bin]]
+name = "supertuxkart_setup"
+
+# Packs the game with it.
+[[bin]]
+name = "package_game"
+
+# Stands in for a web server.
+[[bin]]
+name = "serve"
+
+[dependencies]
+clap.workspace = true
+minisign.workspace = true
+rs_setup = { workspace = true, features = ["fetch", "shell"] }
+rs_setup_bundle.workspace = true
+semver.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true
