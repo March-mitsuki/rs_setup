@@ -87,7 +87,7 @@ Changing `PATH` is also up to the app. An installation is only a directory, and 
 
 ## Online installation and delta updates
 
-> This section is the design for 0.2 and is not implemented yet. See [ROADMAP.md](ROADMAP.md) for the progress.
+> This section is the design for 0.2. Delta updates work, but downloading them over the network and what comes after is not implemented yet. See [ROADMAP.md](ROADMAP.md) for the progress.
 
 ```text
 get the signed manifest → detect → plan → fetch → execute → Receipt
@@ -98,7 +98,9 @@ get the signed manifest → detect → plan → fetch → execute → Receipt
 - The network cannot fail in the middle of a transaction. Rolling back does not lose what was downloaded.
 - fetch can be cancelled, resumed, and run while the app is running, so downloading ahead of time needs nothing extra.
 - fetch scans the installed files first, and then reports how much there is to download. Scanning a large directory takes time, so a plan only gives the size once installed.
-- The cache is below `Locations::cache`, by default in `%LOCALAPPDATA%\rs_setup\<app id>\cache` or `~/Library/Caches/rs_setup/<app id>`, and is emptied after a successful installation. It can be deleted at any time, at the cost of downloading again.
+- The cache is below `Locations::cache`, by default in `%LOCALAPPDATA%\rs_setup\<app id>\cache` or `~/Library/Caches/rs_setup/<app id>/cache`, and is emptied after installing or uninstalling. It can be deleted at any time, at the cost of downloading again.
+- The core does not know where the files come from. It says which parts of which packs it needs, and checks and keeps what it is given. `rs_setup_fetch` will download them, and a directory can be used as it is.
+- fetch writes down where each installed chunk is, so execute does not search again. execute still checks every chunk it uses. If an installed file has changed since, or something in the cache is missing or damaged, it reports an error before changing the app, and fetching again gets what is missing now.
 
 ### Chunks
 
@@ -107,6 +109,7 @@ Files are cut into chunks based on their contents. Each chunk is identified by i
 - Any old version can be upgraded directly, without a patch for every pair of versions.
 - The old version's manifest is not needed, so apps installed by 0.1 can be upgraded. Files that were changed or damaged simply do not match, so repairing works the same way.
 - Files that did not change are not copied. macOS clones them on APFS and Windows hard-links them; they are only copied where neither works.
+- The uninstaller is always copied, because it may be the program that is running.
 - With a hard link, the old and the new version are the same file. An `Action` that changes a file in the install directory has to write a new file and put it in place. Otherwise the old version is still changed after rolling back.
 - In a large file that is compressed or encrypted as a whole, a small change may mean downloading most of it again. Apps should split such files, or leave them uncompressed.
 - The algorithm is FastCDC in its 2020 version, with chunks from a quarter of the average size up to four times as large. It is part of the format and cannot change after a release. The average size can: it is an option when packing, a power of two from 64 KB to 4 MB, and the installer takes it from the signed manifest. Users hardly download more after a change, but the chunks in older packs are of little use, so that version has to upload almost everything again.
@@ -121,6 +124,8 @@ The default of 256 KB comes from upgrading SuperTuxKart 1.5-beta1 to 1.5, withou
 | 1 MB | 56.2 MB | 272 KB |
 | 4 MB | 63.1 MB | 259 KB |
 | Comparing whole files | 63.1 MB | |
+
+Upgrading it with the engine downloads the same 51.5 MB and gives exactly the new version.
 
 Most of its files are small. Apps with very large files may do better with smaller chunks, which has not been measured.
 

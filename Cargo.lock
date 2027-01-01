@@ -3421,6 +3421,7 @@ dependencies = [
  "minisign",
  "plist",
  "rs_setup_core",
+ "same-file",
  "semver",
  "serde_json",
  "sha2",

@@ -35,14 +35,14 @@ A local directory stands in for the server. Nothing uses the network yet.
 
 - [x] The average size of a chunk is settled by comparing real apps
 - [x] The bundler writes a signed manifest and a pack, and the second version's pack holds only new chunks
-- [ ] After inserting a byte at the start of a large file, only the chunks around the change are fetched
-- [ ] Any old version can be upgraded directly, including apps installed by 0.1
-- [ ] Repairing fetches only missing or damaged chunks
-- [ ] Unchanged files are not copied; where the file system does not support that they are, with the same result
-- [ ] A wrong signature and a changed manifest or chunk are reported before the system is changed
-- [ ] After a failure or a kill at any step of fetch and execute, the app is either the old version or the new one, and what was downloaded can still be used
-- [ ] If the old files change after fetch, execute reports an error and leaves the app as it is
-- [ ] Upgrading SuperTuxKart from an old version gives exactly the new one, and how much was fetched is recorded
+- [x] After inserting a byte at the start of a large file, only the chunks around the change are fetched
+- [x] Any old version can be upgraded directly, including apps installed by 0.1
+- [x] Repairing fetches only missing or damaged chunks
+- [x] Unchanged files are not copied; where the file system does not support that they are, with the same result
+- [x] A wrong signature and a changed manifest or chunk are reported before the system is changed
+- [x] After a failure or a kill at any step of fetch and execute, the app is either the old version or the new one, and what was downloaded can still be used
+- [x] If the old files change after fetch, execute reports an error and leaves the app as it is
+- [x] Upgrading SuperTuxKart from an old version gives exactly the new one, and how much was fetched is recorded
 
 ## Goal 5: online installation
 

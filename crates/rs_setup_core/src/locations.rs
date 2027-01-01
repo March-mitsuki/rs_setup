@@ -15,6 +15,9 @@ pub struct Locations {
     /// Do not change this once an app has been released: a new installer would
     /// not find the old receipt, and would treat the app as not installed.
     pub state: PathBuf,
+    /// Where downloads are kept until they are installed, in a directory per app.
+    /// It can be deleted at any time.
+    pub cache: PathBuf,
     /// Without it there are no shortcuts, URL schemes and no entry in
     /// "Installed apps".
     #[cfg(windows)]
@@ -26,9 +29,11 @@ pub struct Locations {
 impl Locations {
     /// Keeps everything inside these two directories.
     pub fn new(apps: impl Into<PathBuf>, state: impl Into<PathBuf>) -> Self {
+        let state = state.into();
         Self {
             apps: apps.into(),
-            state: state.into(),
+            cache: state.clone(),
+            state,
             #[cfg(windows)]
             places: None,
             notify: false,
@@ -46,6 +51,10 @@ impl Locations {
         #[cfg(windows)]
         {
             locations.places = Some(crate::os::windows::Places::current_user()?);
+        }
+        #[cfg(target_os = "macos")]
+        {
+            locations.cache = dirs.cache_dir().join("rs_setup");
         }
         locations.notify = true;
         Ok(locations)

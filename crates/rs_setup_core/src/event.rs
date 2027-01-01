@@ -18,6 +18,10 @@ pub trait Observer {
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub enum Event {
+    /// Bytes of the installed files read so far, to find out what to download.
+    Checking { done: u64, total: u64 },
+    /// Bytes downloaded so far, out of [`Fetch::size`](crate::Fetch::size).
+    Fetching { done: u64, total: u64 },
     /// Bytes unpacked so far, out of the plan's total.
     Progress { done: u64, total: u64 },
     /// The engine started unpacking this file.

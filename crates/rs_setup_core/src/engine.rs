@@ -10,8 +10,10 @@ use std::{env, fs, io, thread};
 
 use serde_json::Value;
 
+use crate::cache::Cache;
 use crate::journal::{Begin, Journal, Kind, Record};
 use crate::os::{self, Installation};
+use crate::setup::Contents;
 use crate::system::{Content, Place, SystemItem};
 use crate::unpack::unpack;
 use crate::{
@@ -31,6 +33,10 @@ pub(crate) fn install(plan: &Plan<'_>, observer: &mut dyn Observer) -> Result<Re
     {
         return Err(Error::OutdatedPlan);
     }
+    let cache = match setup.contents {
+        Contents::Release(_) => Some(Cache::open(setup.cache_dir())?),
+        Contents::Payload(_) => old_cache(setup),
+    };
 
     let begin = Begin {
         run: new_run(),
@@ -45,6 +51,7 @@ pub(crate) fn install(plan: &Plan<'_>, observer: &mut dyn Observer) -> Result<Re
         journal: Journal::start(&setup.journal_path(), begin)?,
         setup,
         observer,
+        cache,
     };
     match run.install(&plan.options) {
         Ok(receipt) => run.finish_install(receipt),
@@ -71,6 +78,7 @@ pub(crate) fn uninstall(setup: &Setup, observer: &mut dyn Observer) -> Result<()
         journal: Journal::start(&setup.journal_path(), begin)?,
         setup,
         observer,
+        cache: old_cache(setup),
     };
     match run.uninstall(&previous) {
         Ok(()) => run.finish_uninstall(),
@@ -92,6 +100,7 @@ pub(crate) fn recover(setup: &Setup, observer: &mut dyn Observer) -> Result<bool
         journal,
         setup,
         observer,
+        cache: old_cache(setup),
     };
     match (run.journal.begin.kind, receipt) {
         (Kind::Install, Some(receipt)) if receipt.run == run.journal.begin.run => {
@@ -110,6 +119,7 @@ struct Run<'a> {
     setup: &'a Setup,
     observer: &'a mut dyn Observer,
     journal: Journal,
+    cache: Option<Cache>,
 }
 
 impl Run<'_> {
@@ -122,9 +132,16 @@ impl Run<'_> {
             self.checkpoint()?;
         }
         let setup = self.setup;
-        let manifest = &setup.payload.manifest;
+        let manifest = setup.manifest();
         let uninstaller = setup.uninstaller_path(&begin.run);
-        unpack(&setup.payload, &staging, &uninstaller, self.observer)?;
+        unpack(
+            &setup.contents,
+            self.cache.as_ref(),
+            &begin.install_dir,
+            &staging,
+            &uninstaller,
+            self.observer,
+        )?;
         os::current::check(&setup.definition, &staging)?;
         self.checkpoint()?;
 
@@ -209,6 +226,7 @@ impl Run<'_> {
         self.clean_up(&self.staging());
         self.clean_up(&self.backup());
         self.remove_uninstallers(Some(&receipt.run));
+        self.clear_cache();
         if self.setup.locations.notify {
             os::current::notify(&receipt.install_dir);
         }
@@ -247,6 +265,7 @@ impl Run<'_> {
         self.pass();
         self.clean_up(&self.backup());
         self.remove_uninstallers(None);
+        self.clear_cache();
         if let Some(previous) = &self.journal.begin.previous {
             files::remove_empty(&previous.parents);
             if self.setup.locations.notify {
@@ -562,11 +581,26 @@ impl Run<'_> {
         self.pass();
     }
 
+    /// Whatever was fetched was for the version that was installed before.
+    fn clear_cache(&mut self) {
+        if let Some(cache) = self.cache.take() {
+            for path in cache.contents() {
+                self.clean_up(&path);
+            }
+        }
+    }
+
     fn warn(&mut self, result: Result<()>) {
         if let Err(error) = result {
             self.observer.on_event(Event::Warning(error.to_string()));
         }
     }
+}
+
+/// What was fetched earlier, unless it is still being fetched.
+fn old_cache(setup: &Setup) -> Option<Cache> {
+    let dir = setup.cache_dir();
+    dir.exists().then(|| Cache::open(dir).ok()).flatten()
 }
 
 fn new_run() -> String {

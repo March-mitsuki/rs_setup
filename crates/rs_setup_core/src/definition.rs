@@ -1,7 +1,7 @@
 use std::collections::HashSet;
 use std::path::PathBuf;
 
-use crate::{Action, Error, RelPath, Result};
+use crate::{Action, Error, PublicKey, RelPath, Result};
 
 /// What is being installed, apart from its files.
 ///
@@ -15,6 +15,7 @@ pub struct Definition {
     pub(crate) executable: Option<RelPath>,
     pub(crate) url_schemes: Vec<String>,
     pub(crate) default_install_dir: Option<PathBuf>,
+    pub(crate) public_keys: Vec<PublicKey>,
     pub(crate) actions: Vec<Box<dyn Action>>,
     pub(crate) retired: Vec<Box<dyn Action>>,
     #[cfg(windows)]
@@ -32,6 +33,7 @@ impl Definition {
             executable: None,
             url_schemes: Vec::new(),
             default_install_dir: None,
+            public_keys: Vec::new(),
             actions: Vec::new(),
             retired: Vec::new(),
             #[cfg(windows)]
@@ -62,6 +64,13 @@ impl Definition {
     /// app's own directory: all of it is replaced on every upgrade.
     pub fn default_install_dir(mut self, dir: impl Into<PathBuf>) -> Self {
         self.default_install_dir = Some(dir.into());
+        self
+    }
+
+    /// Accepts updates that were signed with this key. Add a new key some
+    /// versions before signing with it, so that installed apps know it.
+    pub fn public_key(mut self, key: PublicKey) -> Self {
+        self.public_keys.push(key);
         self
     }
 

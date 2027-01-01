@@ -114,7 +114,7 @@ impl Log {
 
     pub fn event(&mut self, event: &Event) {
         match event {
-            Event::Progress { .. } => {}
+            Event::Checking { .. } | Event::Fetching { .. } | Event::Progress { .. } => {}
             Event::File(path) => self.line(format_args!("unpacking {}", path.display())),
             Event::Action(id) => self.line(format_args!("running action {id}")),
             Event::RollingBack => self.line("rolling back"),

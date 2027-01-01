@@ -21,6 +21,7 @@ zstd.workspace = true
 
 [dev-dependencies]
 minisign.workspace = true
+same-file.workspace = true
 slh-dsa.workspace = true
 
 # For `.dmg`s. Not only on macOS, because docs.rs shows that code from Linux.

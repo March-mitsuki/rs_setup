@@ -6,16 +6,33 @@ use semver::Version;
 use crate::cli::{Args, Log, Logged};
 use crate::lock::Lock;
 use crate::{
-    Action, Conflict, Definition, Error, Locations, Observer, Payload, Plan, PlanKind, Receipt,
-    Result, engine, files, os,
+    Action, Conflict, Definition, Error, Locations, Manifest, Observer, Payload, Plan, PlanKind,
+    Receipt, Release, Result, engine, files, os,
 };
 
-/// An app's installer: its [`Definition`] together with its [`Payload`].
+/// An app's installer: its [`Definition`] together with its [`Payload`], or with
+/// a [`Release`] to download.
 #[derive(Debug)]
 pub struct Setup {
     pub(crate) definition: Definition,
-    pub(crate) payload: Payload,
+    pub(crate) contents: Contents,
     pub(crate) locations: Locations,
+}
+
+/// Where the files come from.
+#[derive(Debug)]
+pub(crate) enum Contents {
+    Payload(Payload),
+    Release(Box<Release>),
+}
+
+impl Contents {
+    pub(crate) fn manifest(&self) -> &Manifest {
+        match self {
+            Self::Payload(payload) => &payload.manifest,
+            Self::Release(release) => &release.manifest,
+        }
+    }
 }
 
 /// What is installed now, compared to this installer.
@@ -77,15 +94,37 @@ impl Setup {
         }
         Ok(Self {
             definition,
-            payload,
+            contents: Contents::Payload(payload),
             locations,
         })
+    }
+
+    /// Uses a version that is downloaded. `release` is the contents of its
+    /// `.manifest`, which one of the definition's public keys has to have signed.
+    ///
+    /// Before executing a plan, download what [`Plan::fetch`] asks for.
+    pub fn from_release(
+        definition: Definition,
+        release: &[u8],
+        locations: Locations,
+    ) -> Result<Self> {
+        definition.validate()?;
+        let release = Release::parse(release, &definition.id, &definition.public_keys)?;
+        Ok(Self {
+            definition,
+            contents: Contents::Release(Box::new(release)),
+            locations,
+        })
+    }
+
+    pub(crate) fn manifest(&self) -> &Manifest {
+        self.contents.manifest()
     }
 
     /// Whether this is the uninstaller left behind by an installation. It has no
     /// files to install.
     pub fn uninstall_only(&self) -> bool {
-        self.payload.manifest.uninstall_only
+        self.manifest().uninstall_only
     }
 
     /// The shortcuts in the definition.
@@ -115,7 +154,7 @@ impl Setup {
     }
 
     pub fn version(&self) -> &Version {
-        &self.payload.manifest.version
+        &self.manifest().version
     }
 
     /// Where the app goes if the user picks nothing.
@@ -217,7 +256,7 @@ impl Setup {
             existed,
             kind,
             install_dir,
-            size: self.payload.manifest.size(),
+            size: self.manifest().size(),
             conflicts,
         })
     }
@@ -289,6 +328,11 @@ impl Setup {
 
     pub(crate) fn state_dir(&self) -> PathBuf {
         self.locations.state.join(&self.definition.id)
+    }
+
+    /// Its own directory, because on Windows the one above is also `state_dir`.
+    pub(crate) fn cache_dir(&self) -> PathBuf {
+        self.locations.cache.join(&self.definition.id).join("cache")
     }
 
     /// Every run has its own, so that an upgrade does not have to replace one.

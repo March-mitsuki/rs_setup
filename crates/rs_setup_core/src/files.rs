@@ -14,6 +14,10 @@ pub(crate) fn is_empty_dir(path: &Path) -> bool {
     is_dir && fs::read_dir(path).is_ok_and(|mut entries| entries.next().is_none())
 }
 
+pub(crate) fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
 /// Removes whatever is at `path`, without following a symlink there.
 pub(crate) fn remove(path: &Path) -> io::Result<()> {
     let result = match path.symlink_metadata() {

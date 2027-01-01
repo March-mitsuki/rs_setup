@@ -17,8 +17,8 @@ pub struct Plan<'a> {
     pub kind: PlanKind,
     /// All of this directory will be replaced.
     pub install_dir: PathBuf,
-    /// Total size of the new files, in bytes. An upgrade needs this much more
-    /// space while it runs.
+    /// Total size of the new files, in bytes. An upgrade needs up to this
+    /// much more space while it runs.
     pub size: u64,
     /// What the user has to agree to first, through [`Options`]. A plan with
     /// conflicts cannot be executed.

@@ -36,6 +36,16 @@ pub enum Error {
     DamagedRelease(String),
     #[error("{0:?} is not an SLH-DSA public key from minisign")]
     InvalidPublicKey(String),
+    /// Call [`Plan::fetch`](crate::Plan::fetch) first. Also returned if the cache
+    /// was damaged or deleted since.
+    #[error("the update has not been downloaded completely")]
+    NotFetched,
+    /// What was downloaded does not match the manifest.
+    #[error("{0} on the server has the wrong contents")]
+    WrongContents(crate::RelPath),
+    /// Fetching again downloads what is missing now.
+    #[error("{} changed after the update was downloaded", .0.display())]
+    InstalledFileChanged(PathBuf),
     #[error("the user's home directory could not be found")]
     NoHomeDirectory,
     #[error("this program can only uninstall the app")]
