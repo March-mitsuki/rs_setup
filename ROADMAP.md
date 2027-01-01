@@ -54,7 +54,7 @@ A local directory stands in for the server. Nothing uses the network yet.
 - [x] The bundler refuses components inside an `.app`
 - [x] Runtimes: downloaded, checked and run, skipped if already there, and kept when uninstalling
 - [x] Downloading can be used on its own
-- [ ] Shell: a page to choose components, and the download's progress, speed, pausing and retrying
+- [x] Shell: a page to choose components, and the download's progress, speed, pausing and retrying
 - [ ] The SuperTuxKart example makes its offline and online installers and upgrades from one version to the next, on both platforms
 - [ ] On Windows its music and tracks are components that can be added and removed separately
 

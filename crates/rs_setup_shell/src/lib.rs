@@ -39,9 +39,9 @@ mod wizard;
 pub use eframe;
 pub use egui;
 pub use egui_component;
-pub use run::Run;
+pub use run::{Run, Step};
 pub use strings::Strings;
-pub use wizard::{PageCx, Summary, Wizard};
+pub use wizard::{Name, PageCx, Summary, Wizard};
 
 /// Parses the command line into [`cli::Args`](rs_setup_core::cli::Args) or an
 /// app's own type. Call it first thing in `main`.

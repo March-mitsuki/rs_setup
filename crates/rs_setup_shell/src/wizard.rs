@@ -1,5 +1,7 @@
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::Duration;
 
 use egui::{Align, Layout, UiBuilder, ViewportCommand, vec2};
 use egui_component::components::button::{Button, ButtonStyle};
@@ -23,11 +25,20 @@ pub struct Wizard<S> {
     setup: Arc<Setup>,
     args: Args,
     strings: Strings,
+    names: HashMap<String, Name>,
     install_pages: Vec<Page<S>>,
     uninstall_pages: Vec<Page<S>>,
     current: usize,
     worker: Option<Worker>,
     shared: Shared<S>,
+}
+
+/// What users see instead of an id.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Name {
+    pub name: String,
+    /// What it is for, or nothing.
+    pub description: String,
 }
 
 /// What pages can change.
@@ -38,6 +49,7 @@ struct Shared<S> {
     location: String,
     plan: Option<(Options, Result<Summary, String>)>,
     run: Run,
+    restart_needed: bool,
 }
 
 /// What installing would do, from [`PageCx::plan`].
@@ -60,6 +72,7 @@ impl<S: 'static> Wizard<S> {
         Self {
             args: Args::default(),
             strings: Strings::system(),
+            names: HashMap::new(),
             install_pages: Vec::new(),
             uninstall_pages: Vec::new(),
             current: 0,
@@ -71,6 +84,7 @@ impl<S: 'static> Wizard<S> {
                 location: parent(&default),
                 plan: None,
                 run: Run::NotStarted,
+                restart_needed: false,
             },
             setup: Arc::new(setup),
         }
@@ -88,6 +102,22 @@ impl<S: 'static> Wizard<S> {
         page: impl FnMut(&mut egui::Ui, &mut PageCx<'_, S>) + 'static,
     ) -> Self {
         self.uninstall_pages.push(Box::new(page));
+        self
+    }
+
+    /// Says what users see for a component or a runtime. Without this, it is the
+    /// id.
+    pub fn name(
+        mut self,
+        id: impl Into<String>,
+        name: impl Into<String>,
+        description: impl Into<String>,
+    ) -> Self {
+        let name = Name {
+            name: name.into(),
+            description: description.into(),
+        };
+        self.names.insert(id.into(), name);
         self
     }
 
@@ -135,8 +165,17 @@ impl<S: 'static> Wizard<S> {
     /// Draws one frame. [`run`](Self::run) does this for a window of its own;
     /// call it to put the wizard into another one.
     pub fn show(&mut self, ui: &mut egui::Ui) {
-        if let Some(worker) = &self.worker {
-            worker.update(&mut self.shared.run);
+        if let Some(worker) = &mut self.worker {
+            let Shared {
+                run,
+                restart_needed,
+                ..
+            } = &mut self.shared;
+            worker.update(run, restart_needed);
+            if let Run::Running { .. } = run {
+                // The speed changes even if nothing arrives.
+                ui.ctx().request_repaint_after(Duration::from_millis(500));
+            }
         }
         if ui.input(|i| i.viewport().close_requested()) && self.shared.run.is_running() {
             ui.ctx().send_viewport_cmd(ViewportCommand::CancelClose);
@@ -172,6 +211,9 @@ pub struct PageCx<'a, S> {
     pub setup: &'a Setup,
     pub strings: &'a Strings,
     pub run: &'a Run,
+    /// Whether something that was installed needs a restart of the computer.
+    pub restart_needed: bool,
+    names: &'a HashMap<String, Name>,
     /// Whether the window is there to uninstall.
     pub uninstalling: bool,
     plan: &'a mut Option<(Options, Result<Summary, String>)>,
@@ -181,6 +223,7 @@ pub struct PageCx<'a, S> {
     go: Option<Go>,
     start: bool,
     answer: Option<Decision>,
+    pause: Option<bool>,
 }
 
 impl<'a, S> PageCx<'a, S> {
@@ -214,7 +257,8 @@ impl<'a, S> PageCx<'a, S> {
     }
 
     /// Starts installing with the current options, or uninstalling. Does nothing
-    /// if it already started.
+    /// if that is running or has succeeded. What was downloaded before it failed
+    /// or was cancelled is not downloaded again.
     pub fn start(&mut self) {
         self.start = true;
     }
@@ -222,6 +266,20 @@ impl<'a, S> PageCx<'a, S> {
     /// Answers the question in [`Run::Running`]'s `blocked`.
     pub fn answer(&mut self, decision: Decision) {
         self.answer = Some(decision);
+    }
+
+    /// Interrupts the download or goes on with it. Until something has to be
+    /// downloaded, pausing has no effect.
+    pub fn pause(&mut self, paused: bool) {
+        self.pause = Some(paused);
+    }
+
+    /// What to show for a component or a runtime.
+    pub fn name(&self, id: &str) -> Name {
+        self.names.get(id).cloned().unwrap_or_else(|| Name {
+            name: id.into(),
+            description: String::new(),
+        })
     }
 
     /// Installs into the app's own directory inside [`location`](Self::location).
@@ -293,6 +351,8 @@ impl<S: 'static> Wizard<S> {
             setup: &self.setup,
             strings: &self.strings,
             run: &self.shared.run,
+            restart_needed: self.shared.restart_needed,
+            names: &self.names,
             uninstalling,
             can_go_back: self.current > 0 && !running && !done,
             can_go_next: !running,
@@ -304,6 +364,7 @@ impl<S: 'static> Wizard<S> {
             go: None,
             start: false,
             answer: None,
+            pause: None,
         };
 
         // The page comes first because it decides which buttons are enabled.
@@ -338,8 +399,15 @@ impl<S: 'static> Wizard<S> {
         });
 
         let PageCx {
-            go, start, answer, ..
+            go,
+            start,
+            answer,
+            pause,
+            ..
         } = cx;
+        if let (Some(pause), Some(worker)) = (pause, &mut self.worker) {
+            worker.pause(pause);
+        }
         self.apply(ui.ctx(), go, start, answer, last);
     }
 
@@ -351,12 +419,9 @@ impl<S: 'static> Wizard<S> {
         answer: Option<Decision>,
         last: bool,
     ) {
-        if start && matches!(self.shared.run, Run::NotStarted) {
-            self.shared.run = Run::Running {
-                progress: None,
-                file: None,
-                blocked: None,
-            };
+        let can_start = !matches!(self.shared.run, Run::Running { .. } | Run::Succeeded);
+        if start && can_start {
+            self.shared.run = Run::started();
             let job = Job {
                 setup: self.setup.clone(),
                 args: self.args.clone(),

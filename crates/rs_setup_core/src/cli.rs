@@ -104,6 +104,7 @@ impl Args {
 pub struct Log {
     file: File,
     start: Instant,
+    downloading: bool,
 }
 
 impl Log {
@@ -112,6 +113,7 @@ impl Log {
         Ok(Self {
             file: file.map_err(Error::io(path))?,
             start: Instant::now(),
+            downloading: false,
         })
     }
 
@@ -124,6 +126,10 @@ impl Log {
 
     pub fn event(&mut self, event: &Event) {
         match event {
+            Event::Fetching { total, .. } if !self.downloading => {
+                self.downloading = true;
+                self.line(format_args!("downloading {total} bytes"));
+            }
             Event::Checking { .. } | Event::Fetching { .. } | Event::Progress { .. } => {}
             Event::File(path) => self.line(format_args!("unpacking {}", path.display())),
             Event::Action(id) => self.line(format_args!("running action {id}")),

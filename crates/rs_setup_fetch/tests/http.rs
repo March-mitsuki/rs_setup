@@ -376,7 +376,9 @@ fn other_problems_are_reported_and_keep_the_cache() {
     world.server.set(&[Fault::None]);
     let mut watcher = watch();
     watcher.cancel_at = Some(1_000_000);
-    let result = world.install(&mut watcher);
+    // One after the other, so that the start of the pack is there.
+    let setup = world.setup(world.server.downloader().connections(1));
+    let result = setup.install(&Options::default(), &mut watcher);
     assert!(matches!(result, Err(Error::Cancelled)), "{result:?}");
     let missing = world.missing();
     assert!(missing < total);

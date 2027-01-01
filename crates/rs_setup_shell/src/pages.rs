@@ -12,7 +12,7 @@ use egui_component::components::text_edit::TextEdit;
 use egui_component::theme::ButtonVariant;
 use rs_setup_core::{Conflict, Decision, PlanKind};
 
-use crate::{PageCx, Run};
+use crate::{PageCx, Run, Step};
 
 pub fn welcome<S>(ui: &mut Ui, cx: &mut PageCx<'_, S>) {
     title(ui, cx);
@@ -86,6 +86,32 @@ pub fn shortcuts<S>(ui: &mut Ui, cx: &mut PageCx<'_, S>) {
     let _ = (ui, cx);
 }
 
+/// Lets the user pick components. Shows nothing if there are none, so leave it out
+/// then.
+pub fn components<S>(ui: &mut Ui, cx: &mut PageCx<'_, S>) {
+    let all = cx.setup.components();
+    if all.is_empty() {
+        return;
+    }
+    heading(ui, cx.strings.components);
+    egui::ScrollArea::vertical().show(ui, |ui| {
+        ui.set_width(ui.available_width());
+        for component in all {
+            let id = &component.id;
+            let name = cx.name(id);
+            let label = format!("{} ({})", name.name, size(cx.setup.component_size(id)));
+            let mut wanted = cx.setup.wants_component(cx.options, id);
+            if ui.add(Checkbox::new(&mut wanted, label)).changed() {
+                cx.options.components.insert(id.clone(), wanted);
+            }
+            if !name.description.is_empty() {
+                ui.add(Text::new(name.description));
+            }
+            ui.add_space(8.0);
+        }
+    });
+}
+
 /// Shows what is about to happen, and asks about conflicts.
 pub fn ready<S>(ui: &mut Ui, cx: &mut PageCx<'_, S>) {
     title(ui, cx);
@@ -109,8 +135,7 @@ pub fn ready<S>(ui: &mut Ui, cx: &mut PageCx<'_, S>) {
     ui.add(Text::new(text.replace("{}", &installed)));
     ui.add_space(8.0);
     path(ui, &plan.install_dir);
-    let megabytes = plan.size as f64 / 1_000_000.0;
-    ui.add(Text::new(format!("{megabytes:.1} MB")));
+    ui.add(Text::new(size(plan.size)));
 
     for conflict in &plan.conflicts {
         ui.add_space(12.0);
@@ -151,7 +176,8 @@ pub fn uninstall<S>(ui: &mut Ui, cx: &mut PageCx<'_, S>) {
     }
 }
 
-/// Starts when it is first shown, and moves on once it succeeds.
+/// Starts when it is first shown, and moves on once it succeeds. Downloads can be
+/// paused, and what failed or was cancelled can be tried again.
 pub fn progress<S>(ui: &mut Ui, cx: &mut PageCx<'_, S>) {
     cx.block_next();
     let strings = cx.strings;
@@ -163,17 +189,33 @@ pub fn progress<S>(ui: &mut Ui, cx: &mut PageCx<'_, S>) {
     match cx.run {
         Run::NotStarted => cx.start(),
         Run::Succeeded => cx.next(),
-        Run::Cancelled => heading(ui, strings.cancelled),
+        Run::Cancelled => {
+            heading(ui, strings.cancelled);
+            retry(ui, cx);
+        }
         Run::Failed(error) => {
             heading(ui, failed);
             ui.add(Text::new(error).selectable(true));
+            ui.add_space(12.0);
+            retry(ui, cx);
         }
         Run::Running {
+            step,
             progress,
             file,
             blocked,
         } => {
-            heading(ui, doing);
+            let doing = match step {
+                Step::Checking => strings.checking.into(),
+                Step::Downloading { paused: true, .. } => strings.paused.into(),
+                Step::Downloading { .. } => strings.downloading.into(),
+                Step::Runtime(id) => {
+                    let name = cx.name(id).name;
+                    strings.installing_runtime.replace("{}", &name)
+                }
+                _ => doing.to_owned(),
+            };
+            heading(ui, &*doing);
             ui.add(Progress::new(*progress).aria_label(doing));
             ui.add_space(8.0);
             if let Some(blocked) = blocked {
@@ -185,6 +227,27 @@ pub fn progress<S>(ui: &mut Ui, cx: &mut PageCx<'_, S>) {
                 ui.add_space(8.0);
                 if ui.add(Button::new(strings.retry)).clicked() {
                     cx.answer(Decision::Retry);
+                }
+            } else if let Step::Downloading {
+                done,
+                total,
+                speed,
+                paused,
+            } = step
+            {
+                let mut text = format!("{} / {}", size(*done), size(*total));
+                if let Some(speed) = speed.filter(|_| !paused) {
+                    text += &format!(" ({}/s)", size(speed as u64));
+                }
+                ui.add(Text::new(text));
+                ui.add_space(8.0);
+                let label = if *paused {
+                    strings.resume
+                } else {
+                    strings.pause
+                };
+                if ui.add(Button::new(label).style(outline(ui))).clicked() {
+                    cx.pause(!paused);
                 }
             } else if let Some(file) = file {
                 path(ui, file);
@@ -200,9 +263,23 @@ pub fn finish<S>(ui: &mut Ui, cx: &mut PageCx<'_, S>) {
         return;
     }
     heading(ui, cx.strings.succeeded);
+    if cx.restart_needed {
+        ui.add(Text::new(cx.strings.restart_needed));
+        ui.add_space(8.0);
+    }
     if cx.setup.can_launch() {
         ui.add(Checkbox::new(cx.launch, cx.strings.launch));
     }
+}
+
+fn retry<S>(ui: &mut Ui, cx: &mut PageCx<'_, S>) {
+    if ui.add(Button::new(cx.strings.retry)).clicked() {
+        cx.start();
+    }
+}
+
+fn size(bytes: u64) -> String {
+    format!("{:.1} MB", bytes as f64 / 1_000_000.0)
 }
 
 fn title<S>(ui: &mut Ui, cx: &PageCx<'_, S>) {

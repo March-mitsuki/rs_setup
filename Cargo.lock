@@ -3577,6 +3577,7 @@ dependencies = [
  "egui",
  "egui_component",
  "egui_kittest",
+ "minisign",
  "rfd",
  "rs_setup_bundle",
  "rs_setup_core",

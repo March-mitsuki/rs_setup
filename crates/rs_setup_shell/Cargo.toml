@@ -21,6 +21,7 @@ sys-locale.workspace = true
 
 [dev-dependencies]
 egui_kittest.workspace = true
+minisign.workspace = true
 rs_setup_bundle.workspace = true
 tempfile.workspace = true
 

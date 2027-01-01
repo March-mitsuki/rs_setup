@@ -112,6 +112,11 @@ impl Progress {
         let total = self.total.load(Ordering::Relaxed);
         observer.on_event(Event::Fetching { done, total });
     }
+
+    /// For what has to be downloaded again.
+    fn take_back(&self, bytes: u64) {
+        self.done.fetch_sub(bytes, Ordering::Relaxed);
+    }
 }
 
 impl Plan<'_> {
@@ -142,6 +147,7 @@ impl Plan<'_> {
         if let Some(release) = release {
             self.fetch_release(release, &cache, &progress, &mut fetch, observer)?;
         }
+        fetch.announce(observer);
         Ok(fetch)
     }
 
@@ -202,6 +208,7 @@ impl Fetch {
         for (download, path) in files {
             fetch.add_file(download, path, None, &progress, observer)?;
         }
+        fetch.announce(observer);
         Ok(fetch)
     }
 
@@ -250,6 +257,14 @@ impl Fetch {
         self.size += request.size();
         request.progress.total.store(self.size, Ordering::Relaxed);
         self.requests.push(request);
+    }
+
+    /// It can take a while until the first bytes arrive.
+    fn announce(&self, observer: &mut dyn Observer) {
+        if self.size > 0 {
+            let total = self.size;
+            observer.on_event(Event::Fetching { done: 0, total });
+        }
     }
 
     /// How many bytes there are to download.
@@ -333,19 +348,25 @@ impl Request {
             let gap = chunk.offset - self.offset;
             let wanted = end - self.offset;
             packed.clear();
-            while (packed.len() as u64) < wanted {
-                checkpoint(observer)?;
-                let left = wanted - packed.len() as u64;
-                read_some(contents, left, &mut packed, &self.source)?;
+            let mut receive = || {
+                while (packed.len() as u64) < wanted {
+                    checkpoint(observer)?;
+                    let before = packed.len() as u64;
+                    read_some(contents, wanted - before, &mut packed, &self.source)?;
+                    self.progress.add(packed.len() as u64 - before, observer);
+                }
+                let packed = &packed[gap as usize..];
+                if unpack_chunk(chunk, packed).is_none() {
+                    return Err(Error::WrongContents(self.source.to_string()));
+                }
+                cache.add(chunk, packed)
+            };
+            if let Err(error) = receive() {
+                self.progress.take_back(packed.len() as u64);
+                return Err(error);
             }
-            let packed = &packed[gap as usize..];
-            if unpack_chunk(chunk, packed).is_none() {
-                return Err(Error::WrongContents(self.source.to_string()));
-            }
-            cache.add(chunk, packed)?;
             chunks.pop_front();
             self.offset = end;
-            self.progress.add(wanted, observer);
             checkpoint(observer)?;
         }
         Ok(())
