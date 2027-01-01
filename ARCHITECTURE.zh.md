@@ -8,11 +8,11 @@ rs_setup 是一个事务式安装引擎，加一个可选的外壳（shell）。
 
 | crate | 职责 |
 |---|---|
-| `rs_setup` | 门面。默认只导出 core，`shell` feature 把外壳导出为 `rs_setup::shell` |
+| `rs_setup` | 门面。默认只导出 core，`shell` 和 `fetch` feature 把外壳和下载导出为 `rs_setup::shell` 和 `rs_setup::fetch` |
 | `rs_setup_core` | 引擎、payload 格式和平台实现。不依赖 UI 和 async |
 | `rs_setup_shell` | 默认外壳，使用 eframe 和 egui_component |
 | `rs_setup_bundle` | 打包端：收集、压缩、组装、调用签名。只在开发机或 CI 上运行 |
-| `rs_setup_fetch`（计划中） | 下载、续传、校验和检查更新。阻塞式，HTTP 客户端可以替换 |
+| `rs_setup_fetch` | 并行下载、续传和重试。阻塞式，HTTP 客户端可以替换 |
 
 外壳单独成 crate，因为 egui 经常有破坏性升级，不该连累只用 core 的用户。下载也单独成 crate，因为 core 不联网。
 

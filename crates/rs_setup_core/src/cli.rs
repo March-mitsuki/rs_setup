@@ -164,6 +164,10 @@ impl Observer for Logged<'_> {
     fn cancelled(&mut self) -> bool {
         self.inner.cancelled()
     }
+
+    fn paused(&mut self) -> bool {
+        self.inner.paused()
+    }
 }
 
 #[cfg(test)]

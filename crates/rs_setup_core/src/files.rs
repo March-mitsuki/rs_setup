@@ -1,8 +1,10 @@
 //! Small file system helpers.
 
 use std::fs;
-use std::io::{self, ErrorKind};
+use std::io::{self, ErrorKind, Read};
 use std::path::{Path, PathBuf};
+
+use sha2::{Digest, Sha256};
 
 /// Unlike `Path::exists`, also true for a broken symlink.
 pub(crate) fn exists(path: &Path) -> bool {
@@ -16,6 +18,25 @@ pub(crate) fn is_empty_dir(path: &Path) -> bool {
 
 pub(crate) fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+/// Calls `pause` between parts, which can stop it.
+pub(crate) fn hash<E>(
+    file: &mut impl Read,
+    mut pause: impl FnMut() -> Result<(), E>,
+) -> io::Result<Result<String, E>> {
+    let mut hasher = Sha256::new();
+    let mut buffer = vec![0; 256 * 1024];
+    loop {
+        if let Err(stop) = pause() {
+            return Ok(Err(stop));
+        }
+        let read = file.read(&mut buffer)?;
+        if read == 0 {
+            return Ok(Ok(hex(&hasher.finalize())));
+        }
+        hasher.update(&buffer[..read]);
+    }
 }
 
 /// Removes whatever is at `path`, without following a symlink there.

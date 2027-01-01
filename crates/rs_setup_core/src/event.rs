@@ -13,6 +13,11 @@ pub trait Observer {
     fn cancelled(&mut self) -> bool {
         false
     }
+
+    /// Whether downloading should wait. Nothing else can be paused.
+    fn paused(&mut self) -> bool {
+        false
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]

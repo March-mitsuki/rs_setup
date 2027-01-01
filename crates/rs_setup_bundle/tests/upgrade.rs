@@ -13,7 +13,7 @@ use rs_setup_bundle::{Update, scan, write_pack, write_update};
 use rs_setup_core::chunk::ChunkSize;
 use rs_setup_core::{
     Blocked, Decision, Definition, Entry, Error, Event, Locations, Manifest, Observer, Options,
-    Payload, PublicKey, Receipt, Result, Setup, Silent,
+    Payload, PublicKey, Receipt, RequestSource, Result, Setup, Silent,
 };
 use tempfile::TempDir;
 
@@ -534,7 +534,10 @@ fn a_request_can_go_on_where_it_stopped() {
     let fetch = plan.fetch(&mut Silent).unwrap();
     let total = fetch.size();
     let [mut request] = <[_; 1]>::try_from(fetch.into_requests()).unwrap();
-    let pack = fs::read(request.pack().under(&server.packs())).unwrap();
+    let RequestSource::Pack(pack) = request.source() else {
+        panic!("{request:?}");
+    };
+    let pack = fs::read(pack.under(&server.packs())).unwrap();
     let mut observer = At::new(usize::MAX, || false);
     // As if the connection broke after every 700 KB.
     let mut tries = 0;

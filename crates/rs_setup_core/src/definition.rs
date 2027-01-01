@@ -1,7 +1,7 @@
 use std::collections::HashSet;
 use std::path::PathBuf;
 
-use crate::{Action, Error, PublicKey, RelPath, Result};
+use crate::{Action, Error, Fetcher, PublicKey, RelPath, Result};
 
 /// What is being installed, apart from its files.
 ///
@@ -16,6 +16,7 @@ pub struct Definition {
     pub(crate) url_schemes: Vec<String>,
     pub(crate) default_install_dir: Option<PathBuf>,
     pub(crate) public_keys: Vec<PublicKey>,
+    pub(crate) fetcher: Option<Box<dyn Fetcher>>,
     pub(crate) actions: Vec<Box<dyn Action>>,
     pub(crate) retired: Vec<Box<dyn Action>>,
     #[cfg(windows)]
@@ -34,6 +35,7 @@ impl Definition {
             url_schemes: Vec::new(),
             default_install_dir: None,
             public_keys: Vec::new(),
+            fetcher: None,
             actions: Vec::new(),
             retired: Vec::new(),
             #[cfg(windows)]
@@ -71,6 +73,12 @@ impl Definition {
     /// versions before signing with it, so that installed apps know it.
     pub fn public_key(mut self, key: PublicKey) -> Self {
         self.public_keys.push(key);
+        self
+    }
+
+    /// Downloads with this what an installer does not contain.
+    pub fn fetcher(mut self, fetcher: impl Fetcher + 'static) -> Self {
+        self.fetcher = Some(Box::new(fetcher));
         self
     }
 

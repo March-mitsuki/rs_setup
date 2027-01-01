@@ -14,6 +14,7 @@ categories = ["development-tools::build-utils", "os"]
 [workspace.dependencies]
 rs_setup = { version = "0.1.0", path = "crates/rs_setup" }
 rs_setup_core = { version = "0.1.0", path = "crates/rs_setup_core" }
+rs_setup_fetch = { version = "0.1.0", path = "crates/rs_setup_fetch" }
 rs_setup_shell = { version = "0.1.0", path = "crates/rs_setup_shell" }
 rs_setup_bundle = { version = "0.1.0", path = "crates/rs_setup_bundle" }
 
@@ -50,6 +51,13 @@ slh-dsa = "0.2"
 sys-locale = "0.3"
 tempfile = "3"
 thiserror = "2"
+# With the system's certificates and proxy. rustls agrees on keys with
+# X25519MLKEM768, which is safe from quantum computers.
+ureq = { version = "3", default-features = false, features = [
+    "platform-verifier",
+    "rustls",
+    "win-system-proxy",
+] }
 walkdir = "2"
 # The version eframe uses. windows-registry 0.6 is made for it.
 windows = "0.62"

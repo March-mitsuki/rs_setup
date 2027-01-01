@@ -261,6 +261,17 @@ impl Setup {
         })
     }
 
+    /// Makes a plan, downloads what it needs and executes it.
+    pub fn install(&self, options: &Options, observer: &mut dyn Observer) -> Result<Receipt> {
+        let plan = self.plan(options)?;
+        let fetch = plan.fetch(observer)?;
+        if !fetch.is_empty() {
+            let fetcher = self.definition.fetcher.as_ref();
+            fetcher.ok_or(Error::NoFetcher)?.fetch(fetch, observer)?;
+        }
+        plan.execute(observer)
+    }
+
     /// Deletes the install directory and reverts all actions. If anything
     /// fails, the previous state is restored before the error is returned.
     pub fn uninstall(&self, observer: &mut dyn Observer) -> Result<()> {
@@ -290,8 +301,7 @@ impl Setup {
         if args.uninstall || self.uninstall_only() {
             return self.uninstall(observer);
         }
-        let plan = self.plan(&args.options());
-        let result = plan.and_then(|plan| plan.execute(observer));
+        let result = self.install(&args.options(), observer);
         // The app may have quit to be updated, so bring it back even if that failed.
         if args.relaunch && (result.is_ok() || self.detect()?.receipt().is_some()) {
             let launched = self.launch();

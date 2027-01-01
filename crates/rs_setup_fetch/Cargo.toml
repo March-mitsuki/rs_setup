@@ -1,0 +1,32 @@
+[package]
+name = "rs_setup_fetch"
+description = "Downloads updates and other files for rs_setup: in parallel, resumable and checked."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+readme.workspace = true
+keywords.workspace = true
+categories.workspace = true
+
+[features]
+default = ["http"]
+# The ready-made client. Without it, bring your own.
+http = ["dep:ureq"]
+
+[dependencies]
+rs_setup_core.workspace = true
+thiserror.workspace = true
+ureq = { workspace = true, optional = true }
+
+[dev-dependencies]
+minisign.workspace = true
+rs_setup_bundle.workspace = true
+sha2.workspace = true
+tempfile.workspace = true
+
+[package.metadata.docs.rs]
+all-features = true
+
+[lints]
+workspace = true

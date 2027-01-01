@@ -8,11 +8,11 @@ rs_setup is a transactional install engine with an optional shell. Inno Setup is
 
 | Crate | Purpose |
 |---|---|
-| `rs_setup` | The facade. Exports only the core by default; the `shell` feature adds the shell as `rs_setup::shell` |
+| `rs_setup` | The facade. Exports only the core by default; the `shell` and `fetch` features add the shell and downloading as `rs_setup::shell` and `rs_setup::fetch` |
 | `rs_setup_core` | The engine, the payload format and the platform code. Depends on neither a UI nor async |
 | `rs_setup_shell` | The default shell, built on eframe and egui_component |
 | `rs_setup_bundle` | Packaging: collects, compresses, assembles and calls the signing step. Runs only on a developer's machine or in CI |
-| `rs_setup_fetch` (planned) | Downloads, resumes, verifies and checks for updates. It blocks, and the HTTP client can be replaced |
+| `rs_setup_fetch` | Downloads in parallel, resumes and retries. It blocks, and the HTTP client can be replaced |
 
 The shell is a crate of its own because egui often has breaking releases, which should not affect those who only use the core. Downloading is a crate of its own because the core does not use the network.
 
@@ -99,7 +99,7 @@ get the signed manifest → detect → plan → fetch → execute → Receipt
 - fetch can be cancelled, resumed, and run while the app is running, so downloading ahead of time needs nothing extra.
 - fetch scans the installed files first, and then reports how much there is to download. Scanning a large directory takes time, so a plan only gives the size once installed.
 - The cache is below `Locations::cache`, by default in `%LOCALAPPDATA%\rs_setup\<app id>\cache` or `~/Library/Caches/rs_setup/<app id>/cache`, and is emptied after installing or uninstalling. It can be deleted at any time, at the cost of downloading again.
-- The core does not know where the files come from. It says which parts of which packs it needs, and checks and keeps what it is given. `rs_setup_fetch` will download them, and a directory can be used as it is.
+- The core does not know where the files come from. It says which parts of which packs it needs, and checks and keeps what it is given. `rs_setup_fetch` downloads them, and a directory can be used as it is.
 - fetch writes down where each installed chunk is, so execute does not search again. execute still checks every chunk it uses. If an installed file has changed since, or something in the cache is missing or damaged, it reports an error before changing the app, and fetching again gets what is missing now.
 
 ### Chunks

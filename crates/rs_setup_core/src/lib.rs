@@ -45,7 +45,7 @@ pub use action::{Action, ActionCx, ActionError};
 pub use definition::Definition;
 pub use error::{Error, Result};
 pub use event::{Blocked, Decision, Event, Observer, Silent};
-pub use fetch::{Fetch, Request};
+pub use fetch::{Download, Fetch, Fetcher, Request, RequestSource};
 pub use locations::Locations;
 pub use path::{InvalidPath, RelPath};
 pub use payload::{DirSource, Entry, EntryKind, Manifest, Payload, Source};

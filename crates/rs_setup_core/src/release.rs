@@ -119,10 +119,9 @@ impl Release {
 
     /// Makes sure that nothing in it leads to a panic or a strange path later.
     fn validate(&self) -> Result<(), &'static str> {
-        let digit = |c: u8| matches!(c, b'0'..=b'9' | b'a'..=b'f');
         for chunk in &self.chunks {
             // The hash becomes a file name in the cache.
-            if chunk.sha256.len() != 64 || !chunk.sha256.bytes().all(digit) {
+            if !is_sha256(&chunk.sha256) {
                 return Err("a chunk has an invalid hash");
             }
             if chunk.size == 0 || chunk.size > self.chunk_size.max() {
@@ -161,6 +160,12 @@ fn split(bytes: &[u8]) -> Option<(&str, &[u8])> {
     let (len, bytes) = bytes.split_first_chunk()?;
     let (signature, body) = bytes.split_at_checked(u32::from_le_bytes(*len) as usize)?;
     Some((str::from_utf8(signature).ok()?, body))
+}
+
+/// Whether it is a hash the way this crate writes them.
+pub(crate) fn is_sha256(text: &str) -> bool {
+    let digit = |c: u8| matches!(c, b'0'..=b'9' | b'a'..=b'f');
+    text.len() == 64 && text.bytes().all(digit)
 }
 
 fn damaged(problem: &str) -> Error {

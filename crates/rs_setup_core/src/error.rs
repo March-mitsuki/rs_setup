@@ -40,9 +40,18 @@ pub enum Error {
     /// was damaged or deleted since.
     #[error("the update has not been downloaded completely")]
     NotFetched,
-    /// What was downloaded does not match the manifest.
+    /// What was downloaded does not match its hash.
     #[error("{0} on the server has the wrong contents")]
-    WrongContents(crate::RelPath),
+    WrongContents(String),
+    /// Something has to be downloaded, but the definition has no
+    /// [`Fetcher`](crate::Fetcher).
+    #[error("there is nothing to download with")]
+    NoFetcher,
+    #[error("downloading {url} failed: {source}")]
+    Download {
+        url: String,
+        source: Box<dyn std::error::Error + Send + Sync>,
+    },
     /// Fetching again downloads what is missing now.
     #[error("{} changed after the update was downloaded", .0.display())]
     InstalledFileChanged(PathBuf),
