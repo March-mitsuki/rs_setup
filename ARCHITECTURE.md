@@ -107,7 +107,20 @@ Files are cut into chunks based on their contents. Each chunk is identified by i
 - Files that did not change are not copied. macOS clones them on APFS and Windows hard-links them; they are only copied where neither works.
 - With a hard link, the old and the new version are the same file. An `Action` that changes a file in the install directory has to write a new file and put it in place. Otherwise the old version is still changed after rolling back.
 - In a large file that is compressed or encrypted as a whole, a small change may mean downloading most of it again. Apps should split such files, or leave them uncompressed.
-- The algorithm and its parameters are part of the format. If they change after a release, no chunk in the old files matches any more.
+- The algorithm is part of the format and cannot change after a release. The average size can: it is an option when packing, a power of two from 64 KB to 4 MB, and the installer takes it from the signed manifest. Users hardly download more after a change, but the chunks in older packs are of little use, so that version has to upload almost everything again.
+- There is no option to download an app as a whole, not even for small ones. Chunks that are next to each other in a pack are fetched in one request, so a first installation from one pack comes down to the same thing.
+
+The default of 256 KB comes from upgrading SuperTuxKart 1.5-beta1 to 1.5, without debug symbols and for x86_64 only, which is 848 MB:
+
+| Average size | Download | Manifest, compressed |
+|---|---|---|
+| 64 KB | 47.3 MB | 650 KB |
+| **256 KB** | **51.5 MB** | **340 KB** |
+| 1 MB | 56.2 MB | 272 KB |
+| 4 MB | 63.1 MB | 259 KB |
+| Comparing whole files | 63.1 MB | |
+
+Most of its files are small. Apps with very large files may do better with smaller chunks, which has not been measured.
 
 ### Publishing
 
@@ -141,7 +154,7 @@ When to check for updates, staged rollouts and release channels are up to the ap
 One program can manage many pieces of content, such as several versions of a language. Each has its own id, Receipt and install directory, and is upgraded, rolled back and uninstalled on its own.
 
 - On macOS such an install directory can be a plain directory instead of an `.app`.
-- The content can come from a `.tar.gz` or `.zip` that someone else published. The archive is checked and unpacked, a manifest is made from the result, and everything continues as usual.
+- The content can come from a `.tar.gz` or `.zip` that someone else published. The archive is downloaded as a whole, without chunks. It is checked and unpacked, a manifest is made from the result, and everything continues as usual.
 - Downloading can also be used on its own. It only needs a URL, a size and a hash.
 
 ### PATH
@@ -229,5 +242,4 @@ The file system is not mocked. Tests use temporary directories, passed in throug
 - Whether the window opens in virtual machines, over remote desktop and on old graphics cards. If it cannot, fall back to native dialogs.
 - How the native dialogs look on macOS.
 - Signing with a real certificate and notarizing on macOS. So far only ad-hoc signing has been tested.
-- The average size of a chunk. Before the format is released, compare how much is downloaded and in how many requests, using real apps.
 - Whether the window, signing and notarizing work on macOS when the installer runs on its own, outside an `.app`. Updating itself needs this.
