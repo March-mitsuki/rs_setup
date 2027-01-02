@@ -229,8 +229,8 @@ Linux 以后由 `rs_setup_bundle` 生成 `.deb`，文件交给 dpkg 管理。
 
 | 在哪里 | 什么时候 | 测什么 |
 |---|---|---|
-| 本地 macOS | push 之前 | 全部测试、打包好的 demo 的完整流程，以及外壳的界面 |
-| GitHub Actions Windows | PR 和 `main` 的 push | 全部测试。另外用打包好的 demo 在真实的注册表和目录上走完安装、升级和卸载 |
+| 本地 macOS | push 之前 | 全部测试、打包好的 demo 和 Python 管理器的完整流程，以及各个窗口的界面 |
+| GitHub Actions Windows | PR 和 `main` 的 push | 全部测试。另外用打包好的 demo 和 Python 管理器在真实的注册表和目录上走完安装、升级和卸载 |
 | x64 Windows 真机 | 发版前，手动 | 见下面的清单 |
 
 0.2 的下载测试使用本地服务器，不访问外网。大文件的增量更新用真实的开源游戏在本地测，游戏文件不进仓库，也不进 CI。
@@ -246,10 +246,11 @@ CC_x86_64_pc_windows_gnu=true AR_x86_64_pc_windows_gnu=true \
 
 两个变量用来跳过 zstd 的 C 代码，检查 Rust 代码不需要它。
 
-打包好的 demo 的完整流程默认不运行，要单独启动。它在 macOS 上只写临时目录，在 Windows 上会用到真实的注册表和目录：
+这两个完整流程默认不运行，要单独启动。它们在 macOS 上只写临时目录，在 Windows 上会用到真实的注册表和目录：
 
 ```sh
 cargo test -p demo --test packaged -- --ignored
+cargo test -p python_manager --test packaged -- --ignored
 ```
 
 文件系统不做 mock，测试用临时目录，通过 `Locations` 指定。测试会在每一步让引擎失败，也会在每一步强杀它，以验证回滚和恢复。Windows 上的测试把注册表项写在一个临时的键下面，用完就删。

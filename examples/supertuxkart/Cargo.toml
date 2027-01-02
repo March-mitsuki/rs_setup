@@ -13,13 +13,9 @@ name = "supertuxkart_setup"
 [[bin]]
 name = "package_game"
 
-# Stands in for a web server.
-[[bin]]
-name = "serve"
-
 [dependencies]
 clap.workspace = true
-minisign.workspace = true
+example_tools.workspace = true
 rs_setup = { workspace = true, features = ["fetch", "shell"] }
 rs_setup_bundle.workspace = true
 semver.workspace = true

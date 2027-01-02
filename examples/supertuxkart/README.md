@@ -31,7 +31,7 @@ The results are in `target/supertuxkart`:
 The online installer downloads from `http://127.0.0.1:8000`, which `--url` of `package_game` changes. Start the local server, then run the installer:
 
 ```sh
-cargo run -p supertuxkart --bin serve
+cargo run -p example_tools --bin serve -- target/supertuxkart/server
 ```
 
 ## Upgrading

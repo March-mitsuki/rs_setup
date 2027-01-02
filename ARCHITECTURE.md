@@ -229,8 +229,8 @@ On Linux, `rs_setup_bundle` will later produce a `.deb` and leave the files to d
 
 | Where | When | What |
 |---|---|---|
-| macOS, locally | Before pushing | All tests, the full run of the packaged demo, and how the shell looks |
-| Windows on GitHub Actions | Pull requests and pushes to `main` | All tests. Also an install, upgrade and uninstall of the packaged demo, with the real registry and directories |
+| macOS, locally | Before pushing | All tests, the full runs of the packaged demo and Python manager, and how the windows look |
+| Windows on GitHub Actions | Pull requests and pushes to `main` | All tests. Also an install, upgrade and uninstall of the packaged demo and Python manager, with the real registry and directories |
 | A real x64 Windows PC | Before a release, by hand | The checklist below |
 
 The download tests for 0.2 use a local server and do not reach the internet. Delta updates of large files are tested locally with a real open source game, whose files go into neither the repository nor CI.
@@ -246,10 +246,11 @@ CC_x86_64_pc_windows_gnu=true AR_x86_64_pc_windows_gnu=true \
 
 The two variables skip zstd's C code, which checking the Rust code does not need.
 
-The full run of the packaged demo is off by default and has to be started on its own. On macOS it only writes to a temporary directory. On Windows it uses the real registry and directories:
+The full runs are off by default and have to be started on their own. On macOS they only write to a temporary directory. On Windows they use the real registry and directories:
 
 ```sh
 cargo test -p demo --test packaged -- --ignored
+cargo test -p python_manager --test packaged -- --ignored
 ```
 
 The file system is not mocked. Tests use temporary directories, passed in through `Locations`. They make the engine fail at every step, and also kill it at every step, to verify rolling back and recovering. On Windows they keep their registry entries under a temporary key, which they delete afterwards.

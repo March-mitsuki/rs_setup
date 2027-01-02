@@ -23,7 +23,7 @@ Windows and macOS come first. Debian and Ubuntu are planned.
 rs_setup = { version = "0.1", features = ["shell"] }
 ```
 
-[The demo](https://github.com/March-mitsuki/rs_setup/tree/main/examples/demo) shows all of it: [its installer](https://github.com/March-mitsuki/rs_setup/blob/main/examples/demo/src/main.rs) and [the program that packages it](https://github.com/March-mitsuki/rs_setup/blob/main/examples/demo/src/bin/package.rs) with `rs_setup_bundle`. For online installers, delta updates and components, see [the SuperTuxKart example](https://github.com/March-mitsuki/rs_setup/tree/main/examples/supertuxkart).
+[The demo](https://github.com/March-mitsuki/rs_setup/tree/main/examples/demo) shows all of it: [its installer](https://github.com/March-mitsuki/rs_setup/blob/main/examples/demo/src/main.rs) and [the program that packages it](https://github.com/March-mitsuki/rs_setup/blob/main/examples/demo/src/bin/package.rs) with `rs_setup_bundle`. For online installers, delta updates and components, see [the SuperTuxKart example](https://github.com/March-mitsuki/rs_setup/tree/main/examples/supertuxkart). For a window of your own, apps that update themselves and several installations, see [the Python manager example](https://github.com/March-mitsuki/rs_setup/tree/main/examples/python_manager).
 
 ## Try it
 

@@ -1,17 +1,16 @@
 //! Goes from packing to uninstalling with a tiny stand-in for the game.
 
-use std::ffi::OsString;
-use std::fs::{self, File};
+use std::fs;
 use std::net::TcpListener;
 use std::path::{Path, PathBuf};
 use std::thread;
 
-use minisign::{KeyAlgorithm, KeyPair};
+use example_tools::{KeyPair, server::serve};
 use rs_setup::chunk::ChunkSize;
 use rs_setup::fetch::Downloader;
 use rs_setup::{Locations, Options, PlanKind, PublicKey, Setup, Silent};
 use rs_setup_bundle::{Artifact, Bundle, Online, windows_setup};
-use supertuxkart::{ID, definition, game, server::serve};
+use supertuxkart::{ID, definition, game};
 
 struct World {
     dir: tempfile::TempDir,
@@ -26,7 +25,7 @@ impl World {
         let url = format!("http://{}", listener.local_addr().unwrap());
         let server = dir.path().join("server");
         thread::spawn(move || serve(listener, server));
-        let keys = KeyPair::generate_unencrypted_keypair(KeyAlgorithm::SlhDsa).unwrap();
+        let keys = example_tools::keys(dir.path()).unwrap();
         Self { dir, keys, url }
     }
 
@@ -85,10 +84,7 @@ impl World {
             if artifact != Artifact::Manifest {
                 return Ok(());
             }
-            let signature = minisign::sign(None, &self.keys.sk, File::open(path)?, None, None);
-            let mut output = OsString::from(path);
-            output.push(".minisig2");
-            fs::write(output, signature.unwrap().into_string())
+            example_tools::sign_manifest(&self.keys, path)
         })
         .unwrap();
     }

@@ -1,0 +1,67 @@
+[package]
+name = "python_manager"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+publish = false
+default-run = "python_manager"
+
+# What gets installed.
+[[bin]]
+name = "python_manager"
+
+# Its installer.
+[[bin]]
+name = "python_manager_setup"
+
+# Builds both and packs them.
+[[bin]]
+name = "package_manager"
+
+[dependencies]
+clap.workspace = true
+directories.workspace = true
+eframe.workspace = true
+egui.workspace = true
+egui_component.workspace = true
+# Draws the icons of egui_component.
+egui_extras.workspace = true
+example_tools.workspace = true
+rfd.workspace = true
+# Without the shell: both windows are its own.
+rs_setup = { workspace = true, features = ["archive", "fetch"] }
+rs_setup_bundle.workspace = true
+semver.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sys-locale.workspace = true
+thiserror.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows = { workspace = true, features = [
+    "Win32_Foundation",
+    "Win32_Security",
+    "Win32_Storage_FileSystem",
+    "Win32_System_IO",
+    "Win32_System_Pipes",
+    "Win32_UI_WindowsAndMessaging",
+] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2.workspace = true
+objc2-app-kit.workspace = true
+objc2-foundation.workspace = true
+winit.workspace = true
+
+[dev-dependencies]
+egui_kittest.workspace = true
+flate2.workspace = true
+sha2.workspace = true
+tar.workspace = true
+tempfile.workspace = true
+
+[target.'cfg(windows)'.dev-dependencies]
+windows-registry.workspace = true
+
+[lints]
+workspace = true

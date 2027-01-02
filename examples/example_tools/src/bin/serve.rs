@@ -1,19 +1,18 @@
-//! Serves what `package_game` made for the server:
+//! Serves what an example made for the server:
 //!
 //! ```sh
-//! cargo run -p supertuxkart --bin serve
+//! cargo run -p example_tools --bin serve -- target/supertuxkart/server
 //! ```
 
 use std::net::TcpListener;
 use std::path::PathBuf;
 
 use clap::Parser;
-use supertuxkart::server::serve;
+use example_tools::server::serve;
 
-/// Serves the files of the online installer to this computer
+/// Serves the files of an online installer to this computer
 #[derive(Parser)]
 struct Args {
-    #[arg(long, default_value = "target/supertuxkart/server")]
     dir: PathBuf,
     #[arg(long, default_value_t = 8000)]
     port: u16,

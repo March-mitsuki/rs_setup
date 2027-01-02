@@ -23,7 +23,7 @@
 rs_setup = { version = "0.1", features = ["shell"] }
 ```
 
-[demo](examples/demo) 展示了完整的用法：[它的安装器](examples/demo/src/main.rs)，以及用 `rs_setup_bundle` 编写的[打包程序](examples/demo/src/bin/package.rs)。在线安装、增量升级和组件见 [SuperTuxKart 示例](examples/supertuxkart/README.zh.md)。
+[demo](examples/demo) 展示了完整的用法：[它的安装器](examples/demo/src/main.rs)，以及用 `rs_setup_bundle` 编写的[打包程序](examples/demo/src/bin/package.rs)。在线安装、增量升级和组件见 [SuperTuxKart 示例](examples/supertuxkart/README.zh.md)，自己的安装器窗口、应用更新自己和管理多份安装见 [Python 管理器示例](examples/python_manager/README.zh.md)。
 
 ## 试一试
 

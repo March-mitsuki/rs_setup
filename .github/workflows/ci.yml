@@ -26,7 +26,7 @@ jobs:
   windows:
     name: Windows
     runs-on: windows-latest
-    timeout-minutes: 40
+    timeout-minutes: 50
     steps:
       - uses: actions/checkout@v7
       - name: Install Rust
@@ -46,6 +46,9 @@ jobs:
       # CI is an administrator, so nobody has to answer a prompt.
       - name: Test running elevated
         run: cargo test --locked -p rs_setup_core --test windows -- --ignored
-      # The only step that uses the real registry and directories.
+      # This step and the next one use the real registry and directories.
       - name: Install, upgrade and uninstall the packaged demo
         run: cargo test --locked -p demo --test packaged -- --ignored --nocapture
+      # Also with a window, a link and real processes that replace each other.
+      - name: Install, update and uninstall the packaged Python manager
+        run: cargo test --locked -p python_manager --test packaged -- --ignored --nocapture

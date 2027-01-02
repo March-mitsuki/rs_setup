@@ -4,7 +4,6 @@
 //! This is what the installer and the program that packs it have in common.
 
 pub mod game;
-pub mod server;
 
 use rs_setup::{Definition, PublicKey, Result};
 

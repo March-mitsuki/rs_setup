@@ -31,7 +31,7 @@
 在线包从 `http://127.0.0.1:8000` 下载。用 `package_game` 的 `--url` 可以改成别的地址。先启动本地服务器，再运行在线包：
 
 ```sh
-cargo run -p supertuxkart --bin serve
+cargo run -p example_tools --bin serve -- target/supertuxkart/server
 ```
 
 ## 升级
