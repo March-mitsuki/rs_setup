@@ -17,9 +17,21 @@ pub(crate) use other as current;
 #[cfg(windows)]
 pub(crate) use windows as current;
 
+use std::io;
 use std::path::Path;
+use std::process::Command;
 
 use crate::{Definition, Manifest, Options, Receipt};
+
+/// Starts the definition's executable.
+pub(crate) fn launch_executable(definition: &Definition, install_dir: &Path) -> io::Result<()> {
+    let executable = definition.executable.as_ref();
+    let executable = executable.ok_or(io::ErrorKind::Unsupported)?;
+    let executable = executable.under(install_dir);
+    // The same as in the shortcuts.
+    let dir = executable.parent().unwrap_or(install_dir);
+    Command::new(&executable).current_dir(dir).spawn().map(drop)
+}
 
 /// What the platform code needs to know about a run.
 #[cfg_attr(not(windows), allow(dead_code))]

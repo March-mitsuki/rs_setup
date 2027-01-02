@@ -11,12 +11,15 @@ categories.workspace = true
 
 [features]
 default = []
+# Unpacks archives that others published.
+archive = ["dep:rs_setup_archive"]
 # Downloads over HTTP.
 fetch = ["dep:rs_setup_fetch"]
 # The default installer window, built on eframe and egui_component.
 shell = ["dep:rs_setup_shell"]
 
 [dependencies]
+rs_setup_archive = { workspace = true, optional = true }
 rs_setup_core.workspace = true
 rs_setup_fetch = { workspace = true, optional = true }
 rs_setup_shell = { workspace = true, optional = true }

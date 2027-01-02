@@ -38,9 +38,11 @@ mod plan;
 mod receipt;
 pub mod release;
 mod runtime;
+mod scan;
 mod setup;
 mod system;
 mod unpack;
+mod update;
 
 pub use action::{Action, ActionCx, ActionError};
 pub use definition::Definition;
@@ -55,3 +57,4 @@ pub use receipt::{ActionRecord, Receipt};
 pub use release::{PublicKey, Release};
 pub use runtime::Runtime;
 pub use setup::{Detected, Options, Setup};
+pub use update::Update;

@@ -13,6 +13,7 @@ categories = ["development-tools::build-utils", "os"]
 
 [workspace.dependencies]
 rs_setup = { version = "0.1.0", path = "crates/rs_setup" }
+rs_setup_archive = { version = "0.1.0", path = "crates/rs_setup_archive" }
 rs_setup_core = { version = "0.1.0", path = "crates/rs_setup_core" }
 rs_setup_fetch = { version = "0.1.0", path = "crates/rs_setup_fetch" }
 rs_setup_shell = { version = "0.1.0", path = "crates/rs_setup_shell" }
@@ -34,6 +35,7 @@ egui_component = "0.7"
 egui_kittest = "0.38"
 # Decides where files are cut, which is part of the format.
 fastcdc = "5"
+flate2 = "1"
 libc = "0.2"
 # Signs in tests and examples only.
 minisign = "0.11"
@@ -49,6 +51,7 @@ sha2 = "0.11"
 # Checks signatures a second time, in tests only.
 slh-dsa = "0.2"
 sys-locale = "0.3"
+tar = { version = "0.4", default-features = false }
 tempfile = "3"
 thiserror = "2"
 # With the system's certificates and proxy. rustls agrees on keys with
@@ -70,6 +73,7 @@ strip = true
 # Too slow to test with otherwise.
 [profile.dev.package]
 fastcdc.opt-level = 3
+miniz_oxide.opt-level = 3
 minisign.opt-level = 3
 minisign-verify.opt-level = 3
 ruzstd.opt-level = 3

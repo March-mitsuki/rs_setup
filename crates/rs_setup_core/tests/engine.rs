@@ -584,3 +584,76 @@ fn url_schemes_have_to_be_in_the_info_plist() {
     }
     install("declared", files()).unwrap();
 }
+
+#[test]
+fn what_is_installed_can_be_managed_without_its_files() {
+    let machine = Machine::new();
+    let locations = machine.locations();
+    assert_eq!(locations.app_ids().unwrap(), [""; 0]);
+    let definition = || {
+        let definition = machine.definition();
+        let definition = definition.action(machine.register("kept", "1"));
+        definition.action(machine.register("dropped", "1"))
+    };
+    let installed = || Setup::for_installed(definition(), machine.locations()).unwrap();
+    let before = machine.snapshot();
+    assert_eq!(installed().detect().unwrap(), Detected::NotInstalled);
+
+    machine
+        .v1()
+        .install(&Options::default(), &mut Silent)
+        .unwrap();
+    assert_eq!(locations.app_ids().unwrap(), [ID]);
+    let setup = installed();
+    assert_eq!(setup.version().to_string(), "1.0.0");
+    assert!(matches!(setup.detect().unwrap(), Detected::Same(_)));
+    let kept = setup.kept_installer().unwrap().unwrap();
+    assert_eq!(fs::read_to_string(kept).unwrap(), "uninstaller of one");
+    let plan = setup.plan(&Options::default());
+    assert!(matches!(plan, Err(Error::UninstallOnly)));
+
+    setup.uninstall(&mut Silent).unwrap();
+    assert_eq!(locations.app_ids().unwrap(), [""; 0]);
+    assert_same(&machine.snapshot(), &before, "after uninstalling");
+}
+
+#[test]
+fn an_update_that_is_not_there_never_uninstalls_the_app() {
+    let machine = Machine::new();
+    machine
+        .v1()
+        .install(&Options::default(), &mut Silent)
+        .unwrap();
+    let before = machine.snapshot();
+    let setup = || {
+        let definition = machine.definition();
+        let definition = definition.action(machine.register("kept", "1"));
+        let definition = definition.action(machine.register("dropped", "1"));
+        Setup::for_installed(definition, machine.locations()).unwrap()
+    };
+    let mut args = cli::Args::default();
+    args.silent = true;
+    args.update = true;
+    let result = setup().with_args(&args).map(drop);
+    assert!(matches!(result, Err(Error::NotFetched)), "{result:?}");
+    // The installer forgot to call it.
+    let result = setup().run(&args, &mut Silent);
+    assert!(matches!(result, Err(Error::UninstallOnly)), "{result:?}");
+    assert_same(&machine.snapshot(), &before, "afterwards");
+    let updating = setup().fetch_update(&mut Silent).map(drop);
+    assert!(matches!(updating, Err(Error::NoInstaller)));
+}
+
+#[test]
+fn a_plain_directory_has_the_same_name_everywhere() {
+    let machine = Machine::new();
+    let definition = Definition::new(ID, "Demo 1.0").plain_directory();
+    let setup = machine.setup(definition, "1.0.0", v1_files());
+    let parent = machine.root.join("elsewhere");
+    assert_eq!(setup.install_dir_in(&parent), parent.join("Demo 1.0"));
+    assert!(!setup.can_launch());
+    let mut options = Options::default();
+    options.install_dir = Some(parent.join("Demo 1.0"));
+    setup.install(&options, &mut Silent).unwrap();
+    assert!(parent.join("Demo 1.0/app.txt").exists());
+}

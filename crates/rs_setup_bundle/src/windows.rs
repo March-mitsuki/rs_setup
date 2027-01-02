@@ -2,13 +2,13 @@ use std::fs::{self, File};
 use std::io;
 use std::path::Path;
 
-use rs_setup_core::{Entry, Manifest};
+use rs_setup_core::Entry;
 
 use crate::pack::{append, write_release};
 use crate::scan::scan_file;
 use crate::{
-    Artifact, Bundle, Result, Sign, add_components, attach, copy_dir, io_error, scan, sign,
-    work_dir,
+    Artifact, Bundle, Result, Sign, add_components, attach, copy_dir, io_error, no_files, scan,
+    sign, work_dir,
 };
 
 const UNINSTALLER: &str = "uninstall.exe";
@@ -28,16 +28,8 @@ pub fn windows_setup(bundle: &Bundle, sign_with: Sign<'_>) -> Result<()> {
 
     let uninstaller = work.path().join(UNINSTALLER);
     fs::copy(&bundle.installer, &uninstaller).map_err(io_error(&bundle.installer))?;
-    let nothing = Manifest {
-        app_id: bundle.app_id.clone(),
-        version: bundle.version.clone(),
-        components: Vec::new(),
-        entries: Vec::new(),
-        uninstaller: None,
-        uninstall_only: true,
-    };
-    let no_files = |_: &_| Err(io::ErrorKind::NotFound.into());
-    attach(&uninstaller, &nothing, no_files, bundle.level)?;
+    let none = |_: &_| Err(io::ErrorKind::NotFound.into());
+    attach(&uninstaller, &no_files(bundle), none, bundle.level)?;
     sign(sign_with, Artifact::Uninstaller, &uninstaller)?;
     let entry = scan_file(&uninstaller, UNINSTALLER).map_err(io_error(&uninstaller))?;
     manifest.uninstaller = Some(entry);

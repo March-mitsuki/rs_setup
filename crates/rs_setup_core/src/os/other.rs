@@ -1,8 +1,8 @@
 //! Enough to compile and run the tests where nothing is supported yet.
 
+use std::io;
 use std::path::Path;
 use std::time::Duration;
-use std::{io, process};
 
 use super::Installation;
 use crate::system::SystemItem;
@@ -30,9 +30,4 @@ pub(crate) fn wait_for_exit(_: u32, _: Duration) -> io::Result<bool> {
     Err(io::ErrorKind::Unsupported.into())
 }
 
-pub(crate) fn launch(definition: &Definition, install_dir: &Path) -> io::Result<()> {
-    let executable = definition.executable.as_ref();
-    let executable = executable.ok_or(io::ErrorKind::Unsupported)?;
-    let mut command = process::Command::new(executable.under(install_dir));
-    command.current_dir(install_dir).spawn().map(drop)
-}
+pub(crate) use super::launch_executable as launch;

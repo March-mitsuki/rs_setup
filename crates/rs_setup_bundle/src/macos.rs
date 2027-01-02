@@ -7,12 +7,12 @@ use std::time::Duration;
 
 use plist::{Dictionary, Value};
 use rs_setup_core::Entry;
-use rs_setup_core::pack::MACOS_PATH;
+use rs_setup_core::pack::{MACOS_INSTALLER, MACOS_INSTALLER_PROGRAM, MACOS_PATH};
 
 use crate::pack::write_release;
 use crate::{
-    Artifact, Bundle, Error, Result, Sign, add_components, copy_dir, io_error, scan, sign,
-    work_dir, write_pack,
+    Artifact, Bundle, Error, Result, Sign, add_components, copy_dir, io_error, no_files, scan,
+    sign, work_dir, write_pack,
 };
 
 /// How the installer itself looks.
@@ -25,6 +25,11 @@ pub struct MacosInstaller {
     pub icon: Option<PathBuf>,
     /// The oldest macOS the installer runs on, such as `11.0`.
     pub minimum_system_version: String,
+    /// Also puts the installer, without any files, into the app. Apps need that to
+    /// update themselves, and can use it to uninstall themselves.
+    ///
+    /// It changes the app, so this is only for apps that you sign yourself.
+    pub keep: bool,
 }
 
 /// Makes a `.dmg` with an installer `.app` inside, which holds the app. Makes
@@ -35,6 +40,14 @@ pub fn macos_dmg(bundle: &Bundle, installer: &MacosInstaller, sign_with: Sign<'_
     let name = bundle.app.file_name().unwrap_or("app".as_ref());
     let app = work.path().join(name);
     copy_dir(&bundle.app, &app)?;
+    if installer.keep {
+        let kept = app.join(MACOS_INSTALLER);
+        let nothing = no_files(bundle);
+        let none = |_: &_| Err(io::ErrorKind::NotFound.into());
+        let write = |file: &mut File| write_pack(&nothing, none, bundle.level, file);
+        write_app(bundle, installer, &kept, MACOS_INSTALLER_PROGRAM, write)?;
+        sign(sign_with, Artifact::Uninstaller, &kept)?;
+    }
     sign(sign_with, Artifact::App, &app)?;
     let manifest = scan(&app, &*bundle.app_id, bundle.version.clone());
     let mut manifest = manifest.map_err(io_error(&app))?;
@@ -87,23 +100,8 @@ impl Dmg<'_> {
         // Everything in here ends up in the `.dmg`.
         let volume = work.path().join("volume");
         let installer_app = volume.join(format!("{}.app", installer.name));
-        let contents = installer_app.join("Contents");
-        for dir in ["MacOS", "Resources"] {
-            let dir = contents.join(dir);
-            fs::create_dir_all(&dir).map_err(io_error(&dir))?;
-        }
-        let program = contents.join("MacOS").join(&installer.name);
-        fs::copy(&bundle.installer, &program).map_err(io_error(&bundle.installer))?;
-        if let Some(icon) = &installer.icon {
-            let target = contents.join("Resources/icon.icns");
-            fs::copy(icon, target).map_err(io_error(icon))?;
-        }
-        write_info(bundle, installer, &contents.join("Info.plist"))?;
-
-        let path = contents.join(MACOS_PATH);
-        let mut file = File::create(&path).map_err(io_error(&path))?;
-        pack(&mut file).map_err(io_error(&path))?;
-        file.sync_all().map_err(io_error(&path))?;
+        let program = format!("Contents/MacOS/{}", installer.name);
+        write_app(bundle, installer, &installer_app, &program, pack)?;
         sign(sign_with, artifact, &installer_app)?;
 
         let dmg = work.path().join("installer.dmg");
@@ -113,7 +111,42 @@ impl Dmg<'_> {
     }
 }
 
-fn write_info(bundle: &Bundle, installer: &MacosInstaller, path: &Path) -> Result<()> {
+/// Makes the `.app` of the installer, with the program at `program` inside. Calls
+/// `pack` to write what it carries.
+fn write_app(
+    bundle: &Bundle,
+    installer: &MacosInstaller,
+    app: &Path,
+    program: &str,
+    pack: impl FnOnce(&mut File) -> io::Result<()>,
+) -> Result<()> {
+    let contents = app.join("Contents");
+    for dir in ["MacOS", "Resources"] {
+        let dir = contents.join(dir);
+        fs::create_dir_all(&dir).map_err(io_error(&dir))?;
+    }
+    let program = app.join(program);
+    fs::copy(&bundle.installer, &program).map_err(io_error(&bundle.installer))?;
+    if let Some(icon) = &installer.icon {
+        let target = contents.join("Resources/icon.icns");
+        fs::copy(icon, target).map_err(io_error(icon))?;
+    }
+    let executable = program.file_name().unwrap_or_default().to_string_lossy();
+    let info = contents.join("Info.plist");
+    write_info(bundle, installer, &executable, &info)?;
+
+    let path = contents.join(MACOS_PATH);
+    let mut file = File::create(&path).map_err(io_error(&path))?;
+    pack(&mut file).map_err(io_error(&path))?;
+    file.sync_all().map_err(io_error(&path))
+}
+
+fn write_info(
+    bundle: &Bundle,
+    installer: &MacosInstaller,
+    executable: &str,
+    path: &Path,
+) -> Result<()> {
     let id = format!("{}.installer", bundle.app_id);
     let version = bundle.version.to_string();
     // This one may only have numbers.
@@ -123,7 +156,7 @@ fn write_info(bundle: &Bundle, installer: &MacosInstaller, path: &Path) -> Resul
     let mut set = |key: &str, value: &str| {
         info.insert(key.into(), Value::String(value.into()));
     };
-    set("CFBundleExecutable", &installer.name);
+    set("CFBundleExecutable", executable);
     set("CFBundleIdentifier", &id);
     set("CFBundleInfoDictionaryVersion", "6.0");
     set("CFBundleName", &installer.name);

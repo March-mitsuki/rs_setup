@@ -89,6 +89,7 @@ fn a_dmg_keeps_every_signature_valid() {
         name: "Install Demo".into(),
         icon: None,
         minimum_system_version: "11.0".into(),
+        keep: false,
     };
     let mut signed = Vec::new();
     macos_dmg(&bundle, &installer, &mut |artifact, path| {
@@ -133,6 +134,7 @@ fn an_online_dmg_downloads_the_app() {
         name: "Install Demo".into(),
         icon: None,
         minimum_system_version: "11.0".into(),
+        keep: false,
     };
     let mut signed = Vec::new();
     macos_dmg(&bundle, &installer, &mut |artifact, path| {

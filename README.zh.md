@@ -5,10 +5,11 @@
 用 Rust 制作原生安装器：一个事务式安装引擎，加一个可选的现成外壳（shell）。
 
 > **早期开发中。** 安装、升级、卸载和打包在 Windows 和 macOS 上都能用，但 API 还会变，也还没有在正式发布的应用上用过。
-> 设计见 [ARCHITECTURE.zh.md](ARCHITECTURE.zh.md)，接下来要做的自更新和多份安装见 [ROADMAP.zh.md](ROADMAP.zh.md)。
+> 设计见 [ARCHITECTURE.zh.md](ARCHITECTURE.zh.md)，接下来要做的见 [ROADMAP.zh.md](ROADMAP.zh.md)。
 
 - **自己做 UI，或者不要 UI**：直接调用 `detect`、`plan` 和 `execute`。
 - **从网络安装和升级**：启用 `fetch` feature。打包时一次生成离线包、在线包和更新文件，用户只下载缺少的部分。
+- **应用更新自己，或者管理别的内容**：应用可以在运行时下载自己的新版，也可以并排安装很多个版本的内容，包括别人发布的 `.tar.gz`（启用 `archive` feature）。
 - **使用现成的外壳**：启用 `shell` feature，把内置页面和你自己在 `egui::Ui` 上绘制的函数组合起来。
 
 **安装目录会被整个替换。** 升级、修复和卸载都会删掉里面的所有东西，所以你的应用必须把数据写在别处。详见[整体替换](ARCHITECTURE.zh.md#整体替换)。

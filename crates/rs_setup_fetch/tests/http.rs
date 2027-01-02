@@ -18,7 +18,7 @@ use rs_setup_core::{
     Blocked, Decision, Definition, Download, Entry, Error, Event, Locations, Observer, Options,
     PublicKey, Result, Setup, Silent,
 };
-use rs_setup_fetch::{BoxError, Client, Downloader, Problem, Response};
+use rs_setup_fetch::{BoxError, Client, Downloader, Problem, Response, Start};
 use sha2::{Digest, Sha256};
 use tempfile::TempDir;
 
@@ -154,7 +154,10 @@ fn serve(
         let range = range.unwrap();
         let (start, mut body) = match (status, fault) {
             (206, Fault::OtherRange) => (0, contents[..range.len()].to_vec()),
-            (206, _) => (range.start, contents[range].to_vec()),
+            (206, _) => {
+                let end = range.end.min(contents.len());
+                (range.start, contents[range.start..end].to_vec())
+            }
             _ => (0, contents.clone()),
         };
         if fault == Fault::Damage {
@@ -324,6 +327,44 @@ impl<F: FnMut(u64) -> bool> Observer for Watcher<F> {
     fn paused(&mut self) -> bool {
         (self.paused)(self.done)
     }
+}
+
+#[test]
+fn the_start_of_a_file_can_be_read() {
+    let dir = tempfile::tempdir().unwrap();
+    let contents = noise(300_000);
+    fs::write(dir.path().join("list"), &contents).unwrap();
+    let server = Server::start(dir.path().into());
+    let url = format!("{}/list", server.url);
+    let read = |limit| server.downloader().start_of(&url, limit, &mut Silent);
+    let start = |length: usize, size| Start {
+        contents: contents[..length].to_vec(),
+        size,
+    };
+    let all = Some(300_000);
+
+    assert_eq!(read(1).unwrap(), start(1, all));
+    assert_eq!(read(200_000).unwrap(), start(200_000, all));
+    assert_eq!(read(300_000).unwrap(), start(300_000, all));
+    assert_eq!(read(1_000_000).unwrap(), start(300_000, all));
+    server.set(&[Fault::WholeFile]);
+    assert_eq!(read(1000).unwrap(), start(1000, None));
+    assert_eq!(read(1_000_000).unwrap(), start(300_000, all));
+    // These go away.
+    for fault in [Fault::Status(503), Fault::Break(1000), Fault::Stall(1000)] {
+        server.set(&[fault, Fault::None]);
+        assert_eq!(read(200_000).unwrap(), start(200_000, all), "{fault:?}");
+    }
+    // These do not.
+    server.set(&[Fault::Status(404)]);
+    let missing = problem(read(1000).map(drop));
+    assert!(matches!(missing, Problem::Status(404)), "{missing}");
+    assert_eq!(server.requests(), 1);
+
+    let mut watcher = watch();
+    watcher.cancel_at = Some(0);
+    let cancelled = server.downloader().start_of(&url, 1000, &mut watcher);
+    assert!(matches!(cancelled, Err(Error::Cancelled)));
 }
 
 #[test]

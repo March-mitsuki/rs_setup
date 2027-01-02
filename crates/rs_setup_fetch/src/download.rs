@@ -1,5 +1,6 @@
 use std::collections::VecDeque;
 use std::io::{self, Read};
+use std::ops::Range;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, SyncSender, channel, sync_channel};
@@ -44,6 +45,15 @@ pub enum Problem {
     TimedOut,
     #[error("the connection broke: {0}")]
     Connection(#[source] BoxError),
+}
+
+/// What [`Downloader::start_of`] got.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Start {
+    /// Shorter than asked for only if this is the whole file.
+    pub contents: Vec<u8>,
+    /// Of the whole file, or `None` if the server did not say.
+    pub size: Option<u64>,
 }
 
 /// A problem, and whether trying again could help.
@@ -104,6 +114,87 @@ impl Downloader {
         observer: &mut dyn Observer,
     ) -> Result<()> {
         self.fetch(Fetch::files(files, observer)?, observer)
+    }
+
+    /// Reads up to `limit` bytes from the start of a file into memory. Nothing
+    /// says whether they are right, so the contents have to be checked in another
+    /// way, such as by their signature.
+    pub fn start_of(&self, url: &str, limit: u64, observer: &mut dyn Observer) -> Result<Start> {
+        let mut failures = 0;
+        loop {
+            let problem = match self.try_start_of(url, limit, observer) {
+                Ok(start) => return Ok(start),
+                Err(Stop::Cancelled) => return Err(Error::Cancelled),
+                Err(Stop::Failed(problem)) => problem,
+            };
+            let temporary = match problem {
+                Problem::Status(status) => is_temporary(status),
+                Problem::TimedOut | Problem::Connection(_) => true,
+                _ => false,
+            };
+            if !temporary || failures == self.retries {
+                return Err(Error::Download {
+                    url: url.into(),
+                    source: Box::new(problem),
+                });
+            }
+            let wait = self.first_wait.saturating_mul(1 << failures.min(5));
+            failures += 1;
+            let start = Instant::now();
+            while start.elapsed() < wait {
+                if observer.cancelled() {
+                    return Err(Error::Cancelled);
+                }
+                thread::sleep(TICK.min(wait));
+            }
+        }
+    }
+
+    fn try_start_of(
+        &self,
+        url: &str,
+        limit: u64,
+        observer: &mut dyn Observer,
+    ) -> std::result::Result<Start, Stop> {
+        let started = Connection::start(self.client.clone(), url.into(), 0..limit);
+        let mut connection = started.map_err(|e| Stop::Failed(Problem::Connection(e.into())))?;
+        connection.timeout = self.timeout;
+        let mut next = || connection.next(&mut || observer.cancelled());
+        let wrong = || Stop::Failed(Problem::WrongRange);
+        let (whole, mut size) = match next()? {
+            Part::Head(200, _) => (true, None),
+            Part::Head(206, range) => {
+                let range = range.unwrap_or_default();
+                if first_byte(&range) != Some(0) {
+                    return Err(wrong());
+                }
+                (false, full_size(&range))
+            }
+            Part::Head(status, _) => return Err(Stop::Failed(Problem::Status(status))),
+            Part::Body(_) => return Err(wrong()),
+        };
+        let mut contents = Vec::new();
+        let ended = loop {
+            let left = limit - contents.len() as u64;
+            if left == 0 {
+                break false;
+            }
+            let Part::Body(data) = next()? else {
+                return Err(wrong());
+            };
+            if data.is_empty() {
+                break true;
+            }
+            contents.extend(data.into_iter().take(left as usize));
+        };
+        let length = contents.len() as u64;
+        if ended && whole {
+            size = Some(length);
+        } else if ended && size.is_some_and(|size| length < size.min(limit)) {
+            let error = io::Error::from(io::ErrorKind::UnexpectedEof);
+            return Err(Stop::Failed(Problem::Connection(error.into())));
+        }
+        Ok(Start { contents, size })
     }
 
     fn url(&self, source: &RequestSource) -> String {
@@ -168,10 +259,11 @@ impl Downloader {
             },
             temporary,
         };
-        let started = Connection::start(self.client.clone(), url.clone(), request);
+        let range = request.offset()..request.offset() + request.size();
+        let started = Connection::start(self.client.clone(), url.clone(), range);
         let mut connection = started.map_err(|e| failed(Problem::Connection(e.into()), true))?;
         connection.timeout = self.timeout;
-        let (status, content_range) = match connection.next(worker) {
+        let (status, content_range) = match connection.next(&mut || worker.interrupted()) {
             Ok(Part::Head(status, content_range)) => (status, content_range),
             Ok(Part::Body(_)) => return Err(failed(Problem::WrongRange, false)),
             Err(Stop::Cancelled) => {
@@ -192,8 +284,7 @@ impl Downloader {
             // The whole file, which is fine if this is where the part starts.
             200 if request.restart() => {}
             200 => return Err(failed(Problem::NoRange, false)),
-            408 | 429 | 500..=599 => return Err(failed(Problem::Status(status), true)),
-            _ => return Err(failed(Problem::Status(status), false)),
+            _ => return Err(failed(Problem::Status(status), is_temporary(status))),
         }
 
         let mut body = Body {
@@ -358,8 +449,7 @@ struct Connection {
 }
 
 impl Connection {
-    fn start(client: Arc<dyn Client>, url: String, request: &Request) -> io::Result<Self> {
-        let range = request.offset()..request.offset() + request.size();
+    fn start(client: Arc<dyn Client>, url: String, range: Range<u64>) -> io::Result<Self> {
         // Little, so that the server notices when writing to the disk is slow.
         let (sender, parts) = sync_channel(4);
         let run = move || {
@@ -376,10 +466,10 @@ impl Connection {
         })
     }
 
-    fn next(&self, worker: &Worker<'_>) -> std::result::Result<Part, Stop> {
+    fn next(&self, interrupted: &mut dyn FnMut() -> bool) -> std::result::Result<Part, Stop> {
         let start = Instant::now();
         loop {
-            if worker.interrupted() {
+            if interrupted() {
                 return Err(Stop::Cancelled);
             }
             match self.parts.recv_timeout(TICK) {
@@ -434,7 +524,7 @@ struct Body<'a> {
 impl Read for Body<'_> {
     fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
         if self.data.is_empty() {
-            match self.connection.next(&self.worker) {
+            match self.connection.next(&mut || self.worker.interrupted()) {
                 Ok(Part::Body(data)) => self.data = data.into(),
                 Ok(Part::Head(..)) => {}
                 Err(stop) => {
@@ -447,6 +537,16 @@ impl Read for Body<'_> {
         self.ended |= read == 0;
         Ok(read)
     }
+}
+
+/// Whether trying again could help.
+fn is_temporary(status: u16) -> bool {
+    matches!(status, 408 | 429 | 500..=599)
+}
+
+/// The size in `bytes <start>-<end>/<size>`.
+fn full_size(content_range: &str) -> Option<u64> {
+    content_range.rsplit_once('/')?.1.trim().parse().ok()
 }
 
 /// The start in `bytes <start>-<end>/<size>`.
@@ -477,6 +577,8 @@ mod tests {
     fn reads_where_a_range_starts() {
         assert_eq!(first_byte("bytes 100-199/1000"), Some(100));
         assert_eq!(first_byte("bytes 0-0/*"), Some(0));
+        assert_eq!(full_size("bytes 0-0/1000"), Some(1000));
+        assert_eq!(full_size("bytes 0-0/*"), None);
         for bad in ["", "bytes */1000", "items 1-2/3", "bytes x-2/3"] {
             assert_eq!(first_byte(bad), None);
         }

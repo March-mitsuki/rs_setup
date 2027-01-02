@@ -8,13 +8,14 @@ rs_setup is a transactional install engine with an optional shell. Inno Setup is
 
 | Crate | Purpose |
 |---|---|
-| `rs_setup` | The facade. Exports only the core by default; the `shell` and `fetch` features add the shell and downloading as `rs_setup::shell` and `rs_setup::fetch` |
+| `rs_setup` | The facade. Exports only the core by default; the `shell`, `fetch` and `archive` features add the shell, downloading and unpacking as `rs_setup::shell`, `rs_setup::fetch` and `rs_setup::archive` |
 | `rs_setup_core` | The engine, the payload format and the platform code. Depends on neither a UI nor async |
 | `rs_setup_shell` | The default shell, built on eframe and egui_component |
 | `rs_setup_bundle` | Packaging: collects, compresses, assembles and calls the signing step. Runs only on a developer's machine or in CI |
 | `rs_setup_fetch` | Downloads in parallel, resumes and retries. It blocks, and the HTTP client can be replaced |
+| `rs_setup_archive` | Unpacks archives that others published, only `.tar.gz` for now |
 
-The shell is a crate of its own because egui often has breaking releases, which should not affect those who only use the core. Downloading is a crate of its own because the core does not use the network.
+The shell is a crate of its own because egui often has breaking releases, which should not affect those who only use the core. Downloading is a crate of its own because the core does not use the network, and unpacking because most apps have no use for it.
 
 ## One installation
 
@@ -88,7 +89,7 @@ Changing `PATH` is also up to the app. An installation is only a directory, and 
 
 ## Online installation and delta updates
 
-> This section is the design for 0.2. Apps that update themselves and managing several installations are not implemented yet. The rest works. See [ROADMAP.md](ROADMAP.md) for the progress.
+> This section belongs to 0.2, which is not released yet. See [ROADMAP.md](ROADMAP.md) for the progress.
 
 ```text
 get the signed manifest → detect → plan → fetch → execute → Receipt
@@ -154,7 +155,18 @@ An online installer carries the signed manifest of its version, so it does not h
 
 ### Updating itself
 
-An update is carried out by the **new version's installer**, because only that has the new version's `Action`s. The app fetches the new version, which includes its installer, starts the installer and exits. The installer then waits, replaces the app and starts it again. On Windows this is the program that is left behind as the uninstaller. On macOS nothing is left behind today, which has to change.
+An update is carried out by the **new version's installer**, because only that has the new version's `Action`s. The app fetches the new version, which includes its installer, starts the installer and exits. The installer then waits, replaces the app and starts it again:
+
+```rust
+let setup = Setup::from_release(definition, &manifest, locations)?;
+let update = setup.fetch_update(observer)?; // The app goes on working.
+update.command().spawn()?; // Then it quits.
+```
+
+- The installer has to call `Setup::with_args`. That reads the manifest the app has downloaded, checks its signature again, and wants the same version as the installer's own.
+- If any step fails, the old version is started again. Users do not see the installer, so the app should have it write down the reason with `--log`.
+- On Windows the installer is the program that is left behind as the uninstaller. For an update, a copy runs from the cache. It cannot delete itself, so it stays until the next time something is installed or uninstalled.
+- On macOS the bundler can put the installer into the app, at `Contents/Helpers/Installer.app`. An update runs a copy of it, and the app can use it to uninstall itself. This changes the `.app`, so it is only for apps you sign yourself. Apps that others have signed go on using the `.dmg`.
 
 When to check for updates, staged rollouts and release channels are up to the app.
 
@@ -169,10 +181,12 @@ When to check for updates, staged rollouts and release channels are up to the ap
 
 One program can manage many pieces of content, such as several versions of a language. Each has its own id, Receipt and install directory, and is upgraded, rolled back and uninstalled on its own.
 
-- On macOS such an install directory can be a plain directory instead of an `.app`.
-- The content can come from a `.tar.gz` or `.zip` that someone else published. The archive is downloaded as a whole, without chunks. It is checked and unpacked, a manifest is made from the result, and everything continues as usual.
+- On macOS such an install directory can be a plain directory instead of an `.app`. The `Definition` has to say so.
+- `Locations::app_ids` lists what is installed. `Setup::for_installed` can look at it, recover it and uninstall it without the files to install it.
+- The content can come from a `.tar.gz` that someone else published. The archive is downloaded as a whole, without chunks. It is checked and unpacked, `Manifest::scan` makes a manifest from the result, and everything continues as usual. A program can change what was unpacked before it makes the manifest.
+- Unpacking refuses paths and links that lead outside the directory, and device files.
 - Such an archive is only as trustworthy as the place its hash comes from. Signed manifests do not cover it.
-- Downloading can also be used on its own. It only needs a URL, a size and a hash.
+- Downloading can also be used on its own. It only needs a URL, a size and a hash. The server can be asked for the size if it is not known.
 
 ## Packaging
 
@@ -180,11 +194,11 @@ One program can manage many pieces of content, such as several versions of a lan
 |---|---|---|
 | Output | A single `setup.exe` | A `.dmg` with the installer `.app` inside |
 | Payload | Attached to the end of the exe | `Contents/Resources` |
-| Signing order | Sign the uninstaller and put it in the payload, attach the payload, then sign the whole | Sign and notarize the inner app, pack it, then sign and notarize the outer one |
+| Signing order | Sign the uninstaller and put it in the payload, attach the payload, then sign the whole | Sign and notarize the inner app, after the installer in it if there is one, pack it, then sign and notarize the outer one |
 
 - On Windows the uninstaller is kept outside the install directory, with the Receipt. It is the same installer with a payload that has no files. A running program cannot delete itself but can move itself, so when uninstalling it moves to the temporary directory, where it stays behind.
 - On Windows an installer should embed a manifest that asks for `asInvoker` and Common-Controls 6, as [the demo's build.rs](examples/demo/build.rs) does. Without it, a program with `setup` in its name may demand elevation.
-- macOS has no place to uninstall from. Users drag the `.app` to the Trash, or run the installer with `--uninstall`.
+- macOS has no place to uninstall from. Users drag the `.app` to the Trash, or run the installer with `--uninstall`. An app that carries its installer can offer it too.
 - macOS may ask the user whether the installer may change other apps (App Management).
 - Signing is done by a function of the project's own. The bundler only calls it at the right moments.
 - The payload is streamed. It is not embedded with `include_bytes!`.
@@ -201,7 +215,7 @@ The aim is to provide everything a modern installer needs underneath, plus a she
 
 **Not for now:** installing for all users, moving an existing installation, multi-volume packages, a standalone CLI, Linux.
 
-In 0.1, checking for and downloading updates is up to the app. Once it has downloaded a new installer, it runs:
+An app can also download a complete new installer itself, and then run:
 
 ```text
 setup.exe --silent --wait-pid <pid> --relaunch
@@ -255,4 +269,4 @@ The file system is not mocked. Tests use temporary directories, passed in throug
 - Whether the window opens in virtual machines, over remote desktop and on old graphics cards. If it cannot, fall back to native dialogs.
 - How the native dialogs look on macOS.
 - Signing with a real certificate and notarizing on macOS. So far only ad-hoc signing has been tested.
-- Whether the window, signing and notarizing work on macOS when the installer runs on its own, outside an `.app`. Updating itself needs this.
+- Whether a copy of the installer inside an app runs on macOS when it is signed with a real certificate.

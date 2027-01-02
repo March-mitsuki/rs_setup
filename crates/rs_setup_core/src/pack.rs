@@ -29,6 +29,10 @@ const VERSION: u8 = 1;
 pub const ALIGNMENT: u64 = 8;
 /// Where the pack is inside `Contents` of a macOS installer.
 pub const MACOS_PATH: &str = "Resources/payload.pack";
+/// Where an `.app` that can update itself keeps its installer.
+pub const MACOS_INSTALLER: &str = "Contents/Helpers/Installer.app";
+/// The program inside [`MACOS_INSTALLER`].
+pub const MACOS_INSTALLER_PROGRAM: &str = "Contents/MacOS/Installer";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u8)]

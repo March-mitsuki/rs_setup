@@ -4,7 +4,7 @@ use std::ffi::{OsStr, OsString};
 use std::os::windows::ffi::{OsStrExt, OsStringExt};
 use std::os::windows::process::ExitStatusExt;
 use std::path::{Path, PathBuf};
-use std::process::{self, Command, ExitStatus};
+use std::process::{self, ExitStatus};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Duration;
 use std::{env, fs, io};
@@ -534,14 +534,7 @@ pub(crate) fn wait_for_exit(pid: u32, timeout: Duration) -> io::Result<bool> {
     }
 }
 
-pub(crate) fn launch(definition: &Definition, install_dir: &Path) -> io::Result<()> {
-    let executable = definition.executable.as_ref();
-    let executable = executable.ok_or(io::ErrorKind::Unsupported)?;
-    let executable = executable.under(install_dir);
-    // The same as in the shortcuts.
-    let dir = executable.parent().unwrap_or(install_dir);
-    Command::new(&executable).current_dir(dir).spawn().map(drop)
-}
+pub(crate) use super::launch_executable as launch;
 
 #[cfg(test)]
 mod tests {

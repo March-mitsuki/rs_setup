@@ -20,6 +20,7 @@ walkdir.workspace = true
 zstd.workspace = true
 
 [dev-dependencies]
+clap.workspace = true
 minisign.workspace = true
 same-file.workspace = true
 slh-dsa.workspace = true
@@ -27,6 +28,11 @@ slh-dsa.workspace = true
 # For `.dmg`s. Not only on macOS, because docs.rs shows that code from Linux.
 [target.'cfg(not(windows))'.dependencies]
 plist.workspace = true
+
+# It is also the app and the installer, in processes of their own.
+[[test]]
+name = "self_update"
+harness = false
 
 [lints]
 workspace = true

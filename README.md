@@ -5,10 +5,11 @@
 Build native installers in Rust: a transactional install engine with an optional ready-made shell.
 
 > **Early development.** Installing, upgrading, uninstalling and packaging work on Windows and macOS, but the API will still change and no released app has used it yet.
-> See [ARCHITECTURE.md](https://github.com/March-mitsuki/rs_setup/blob/main/ARCHITECTURE.md) for the design and [ROADMAP.md](https://github.com/March-mitsuki/rs_setup/blob/main/ROADMAP.md) for what comes next: apps that update themselves and several installations at once.
+> See [ARCHITECTURE.md](https://github.com/March-mitsuki/rs_setup/blob/main/ARCHITECTURE.md) for the design and [ROADMAP.md](https://github.com/March-mitsuki/rs_setup/blob/main/ROADMAP.md) for what comes next.
 
 - **Your own UI, or none**: call `detect`, `plan` and `execute` yourself.
 - **Installing and upgrading over the network**: enable the `fetch` feature. One packaging run makes an offline installer, an online one and the update files, and users only download what is missing.
+- **Apps that update themselves or manage others**: an app can fetch its own update while it runs, and install many versions of something side by side, also from a `.tar.gz` that someone else published (the `archive` feature).
 - **The ready-made shell**: enable the `shell` feature and combine ready-made pages with functions that draw into an `egui::Ui`.
 
 **The install directory is replaced as a whole.** Upgrading, repairing and uninstalling delete everything in it, so your app has to keep its data elsewhere. See [the details](https://github.com/March-mitsuki/rs_setup/blob/main/ARCHITECTURE.md#replacing-the-whole-directory).

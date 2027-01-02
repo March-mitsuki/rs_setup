@@ -166,6 +166,7 @@ fn pack(bundle: Bundle, _: &Path, keys: &KeyPair) -> Result<()> {
         name: "Install SuperTuxKart".into(),
         icon: None,
         minimum_system_version: "11.0".into(),
+        keep: false,
     };
     // A real project uses its certificate here, and notarizes the `.dmg`.
     rs_setup_bundle::macos_dmg(&bundle, &installer, &mut |artifact, path| match artifact {

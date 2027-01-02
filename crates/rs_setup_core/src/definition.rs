@@ -15,6 +15,7 @@ pub struct Definition {
     pub(crate) executable: Option<RelPath>,
     pub(crate) url_schemes: Vec<String>,
     pub(crate) default_install_dir: Option<PathBuf>,
+    pub(crate) plain_directory: bool,
     pub(crate) public_keys: Vec<PublicKey>,
     pub(crate) fetcher: Option<Box<dyn Fetcher>>,
     pub(crate) runtimes: Vec<Runtime>,
@@ -35,6 +36,7 @@ impl Definition {
             executable: None,
             url_schemes: Vec::new(),
             default_install_dir: None,
+            plain_directory: false,
             public_keys: Vec::new(),
             fetcher: None,
             runtimes: Vec::new(),
@@ -68,6 +70,14 @@ impl Definition {
     /// app's own directory: all of it is replaced on every upgrade.
     pub fn default_install_dir(mut self, dir: impl Into<PathBuf>) -> Self {
         self.default_install_dir = Some(dir.into());
+        self
+    }
+
+    /// Installs a plain directory on macOS too, instead of an `.app`. Choose a
+    /// [`default_install_dir`](Self::default_install_dir) for it, because it does
+    /// not belong into `/Applications`.
+    pub fn plain_directory(mut self) -> Self {
+        self.plain_directory = true;
         self
     }
 
@@ -105,6 +115,11 @@ impl Definition {
         self
     }
 
+    /// Whether this is an `.app`, which macOS handles on its own.
+    pub(crate) fn is_app_bundle(&self) -> bool {
+        cfg!(target_os = "macos") && !self.plain_directory
+    }
+
     pub(crate) fn validate(&self) -> Result<()> {
         let invalid = |problem: String| Err(Error::InvalidDefinition(problem));
 
@@ -132,6 +147,9 @@ impl Definition {
             if !first || !chars.all(rest) {
                 return invalid(format!("{scheme:?} is not a lowercase URL scheme"));
             }
+        }
+        if cfg!(target_os = "macos") && self.plain_directory && !self.url_schemes.is_empty() {
+            return invalid("on macOS only an .app can have URL schemes".into());
         }
         #[cfg(windows)]
         if self.executable.is_none()

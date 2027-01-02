@@ -70,6 +70,27 @@ pub(crate) fn unpack(
     Ok(())
 }
 
+/// Writes a part of a release into the new directory `root`. Its paths do not have
+/// to be the ones it will have in the install directory.
+pub(crate) fn unpack_part(
+    part: Release,
+    cache: &Cache,
+    install_dir: &Path,
+    root: &Path,
+    observer: &mut dyn Observer,
+) -> Result<()> {
+    unpack(
+        &Contents::Release(Box::new(part)),
+        &Components::new(),
+        Some(cache),
+        install_dir,
+        root,
+        // There is none.
+        root,
+        observer,
+    )
+}
+
 fn from_payload(payload: &Payload, writer: &mut Writer<'_>) -> Result<()> {
     let manifest = &payload.manifest;
     let mut expected = manifest.files();

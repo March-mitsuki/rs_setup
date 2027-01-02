@@ -110,6 +110,7 @@ fn make_installer(bundle: &Bundle) -> Result<()> {
         name: "Install rs_setup Demo".into(),
         icon: None,
         minimum_system_version: "11.0".into(),
+        keep: false,
     };
     // A real project uses its certificate here, and notarizes the `.dmg`.
     rs_setup_bundle::macos_dmg(bundle, &installer, &mut |artifact, path| {

@@ -165,8 +165,9 @@ pub(crate) fn own_pack() -> Result<PathBuf> {
     }
 }
 
-/// Reads files from a directory instead of a packed payload, for development
-/// and tests. There is no uninstaller.
+/// Reads files from a directory instead of a packed payload: an archive that was
+/// unpacked, or what a developer is working on. There is no uninstaller. See
+/// [`Manifest::scan`].
 #[derive(Clone, Debug)]
 pub struct DirSource(pub PathBuf);
 

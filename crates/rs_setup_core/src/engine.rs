@@ -46,6 +46,7 @@ pub(crate) fn install(plan: &Plan<'_>, observer: &mut dyn Observer) -> Result<Re
         parents: files::missing_parents(&plan.install_dir),
         previous: plan.previous.clone(),
     };
+    leave(&[&plan.install_dir]);
     sweep(setup, &plan.install_dir);
     let mut run = Run {
         journal: Journal::start(&setup.journal_path(), begin)?,
@@ -235,9 +236,7 @@ impl Run<'_> {
         self.clean_up(&self.backup());
         self.remove_uninstallers(Some(&receipt.run));
         self.clear_cache();
-        if self.setup.locations.notify {
-            os::current::notify(&receipt.install_dir);
-        }
+        self.notify(&receipt.install_dir);
         let removed = self.journal.remove();
         if let Err(error) = removed {
             self.observer.on_event(Event::Warning(error.to_string()));
@@ -276,9 +275,7 @@ impl Run<'_> {
         self.clear_cache();
         if let Some(previous) = &self.journal.begin.previous {
             files::remove_empty(&previous.parents);
-            if self.setup.locations.notify {
-                os::current::notify(&previous.install_dir);
-            }
+            self.notify(&previous.install_dir);
         }
         self.journal.remove()
     }
@@ -593,8 +590,20 @@ impl Run<'_> {
     fn clear_cache(&mut self) {
         if let Some(cache) = self.cache.take() {
             for path in cache.contents() {
-                self.clean_up(&path);
+                // Windows cannot delete the installer of an update while it runs.
+                // The next run will.
+                if !(cfg!(windows) && is_running_in(&path)) {
+                    self.clean_up(&path);
+                }
             }
+        }
+    }
+
+    fn notify(&self, install_dir: &Path) {
+        // macOS has no use for a plain directory.
+        let useful = !cfg!(target_os = "macos") || self.setup.definition.is_app_bundle();
+        if self.setup.locations.notify && useful {
+            os::current::notify(install_dir);
         }
     }
 
@@ -617,13 +626,18 @@ fn new_run() -> String {
     format!("{nanos:x}{:x}", std::process::id())
 }
 
-/// Moves out of directories that are about to be deleted. Windows cannot delete
-/// the current directory of a running program.
+/// Moves out of directories that are about to be moved or deleted. Windows cannot
+/// do that with the current directory of a running program.
 fn leave(dirs: &[&Path]) {
     let inside = |current: PathBuf| dirs.iter().any(|dir| current.starts_with(dir));
     if cfg!(windows) && env::current_dir().is_ok_and(inside) {
         let _ = env::set_current_dir(env::temp_dir());
     }
+}
+
+/// Whether this program was started from `dir`.
+fn is_running_in(dir: &Path) -> bool {
+    env::current_exe().is_ok_and(|exe| exe.ancestors().any(|parent| is_same(parent, dir)))
 }
 
 fn is_same(a: &Path, b: &Path) -> bool {

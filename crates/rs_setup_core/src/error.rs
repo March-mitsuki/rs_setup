@@ -1,5 +1,7 @@
 use std::path::PathBuf;
 
+use semver::Version;
+
 use crate::Conflict;
 
 pub type Result<T, E = Error> = std::result::Result<T, E>;
@@ -47,6 +49,12 @@ pub enum Error {
     /// [`Fetcher`](crate::Fetcher).
     #[error("there is nothing to download with")]
     NoFetcher,
+    /// Only an installer of the same version has the right actions.
+    #[error("the update is {found}, but its installer is for {expected}")]
+    WrongVersion { expected: Version, found: Version },
+    /// On macOS the app has to be packed with its installer inside.
+    #[error("the update has no installer, so the app cannot start it")]
+    NoInstaller,
     #[error("downloading {url} failed: {source}")]
     Download {
         url: String,

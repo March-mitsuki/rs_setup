@@ -46,6 +46,9 @@ pub struct Args {
     /// Uninstall the app
     #[arg(long)]
     pub uninstall: bool,
+    /// Install the update the app has downloaded
+    #[arg(long, conflicts_with = "uninstall")]
+    pub update: bool,
     /// The app's own directory, all of which will be replaced
     #[arg(long, value_name = "PATH")]
     pub dir: Option<PathBuf>,

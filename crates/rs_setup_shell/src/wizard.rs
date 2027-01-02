@@ -159,7 +159,7 @@ impl<S: 'static> Wizard<S> {
     }
 
     fn uninstalling(&self) -> bool {
-        self.args.uninstall || self.setup.uninstall_only()
+        self.setup.uninstalls(&self.args)
     }
 
     /// Draws one frame. [`run`](Self::run) does this for a window of its own;

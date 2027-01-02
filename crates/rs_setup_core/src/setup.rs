@@ -1,13 +1,17 @@
 use std::cmp::Ordering;
+use std::fs;
 use std::path::{Path, PathBuf};
 
 use semver::Version;
 
+use crate::cache::Cache;
 use crate::cli::{Args, Log, Logged};
+use crate::locations::{JOURNAL, RECEIPT};
 use crate::lock::Lock;
 use crate::{
-    Action, Component, Components, Conflict, Definition, Error, Locations, Manifest, Observer,
-    Payload, Plan, PlanKind, Receipt, Release, Result, Runtime, engine, files, os, pack, payload,
+    Action, Component, Components, Conflict, Definition, DirSource, Error, Locations, Manifest,
+    Observer, Payload, Plan, PlanKind, Receipt, Release, Result, Runtime, engine, files, os, pack,
+    payload,
 };
 
 /// An app's installer: its [`Definition`] together with its [`Payload`], or with
@@ -20,6 +24,8 @@ pub struct Setup {
     /// The running installer. The uninstaller is almost the same program, so it
     /// does not have to be downloaded.
     pub(crate) program: Option<PathBuf>,
+    /// The signed release as it was given to [`from_release`](Self::from_release).
+    pub(crate) sealed: Vec<u8>,
 }
 
 /// Where the files come from.
@@ -114,6 +120,7 @@ impl Setup {
             contents: Contents::Payload(Box::new(payload)),
             locations,
             program: None,
+            sealed: Vec::new(),
         })
     }
 
@@ -127,21 +134,94 @@ impl Setup {
         locations: Locations,
     ) -> Result<Self> {
         definition.validate()?;
+        let sealed = release.to_vec();
         let release = Release::parse(release, &definition.id, &definition.public_keys)?;
         Ok(Self {
             definition,
             contents: Contents::Release(Box::new(release)),
             locations,
             program: None,
+            sealed,
         })
+    }
+
+    /// For what is installed already, without the files to install it. This can
+    /// recover, detect, uninstall and launch, but not install.
+    ///
+    /// The version is the one that is installed now, or 0.0.0 if none is.
+    pub fn for_installed(definition: Definition, locations: Locations) -> Result<Self> {
+        definition.validate()?;
+        let receipt = Receipt::load(&locations.state.join(&definition.id).join(RECEIPT))?;
+        let manifest = Manifest {
+            app_id: definition.id.clone(),
+            version: receipt.map_or(Version::new(0, 0, 0), |receipt| receipt.version),
+            components: Vec::new(),
+            entries: Vec::new(),
+            uninstaller: None,
+            uninstall_only: true,
+        };
+        let payload = Payload::new(manifest, DirSource(PathBuf::new()));
+        Self::new(definition, payload, locations)
+    }
+
+    /// Switches to the update that [`fetch_update`](Self::fetch_update)
+    /// downloaded, if the command line asks for that. Every installer of an app
+    /// that updates itself has to call this before it does anything else:
+    ///
+    /// ```no_run
+    /// # fn main() -> rs_setup_core::Result<()> {
+    /// # use rs_setup_core::{Definition, Setup, Silent, cli::Args};
+    /// # let args = Args::default();
+    /// # let definition = Definition::new("com.example.app", "Example");
+    /// let setup = Setup::open(definition)?.with_args(&args)?;
+    /// setup.run(&args, &mut Silent)?;
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub fn with_args(mut self, args: &Args) -> Result<Self> {
+        if !args.update {
+            return Ok(self);
+        }
+        match self.fetched_release() {
+            Ok((release, sealed)) => {
+                self.contents = Contents::Release(Box::new(release));
+                self.sealed = sealed;
+                Ok(self)
+            }
+            Err(error) => {
+                if args.relaunch && args.wait().is_ok() {
+                    self.relaunch();
+                }
+                Err(error)
+            }
+        }
+    }
+
+    fn fetched_release(&self) -> Result<(Release, Vec<u8>)> {
+        // Opening it would create it.
+        if !self.cache_dir().exists() {
+            return Err(Error::NotFetched);
+        }
+        let sealed = Cache::open(self.cache_dir())?.release()?;
+        let Definition {
+            id, public_keys, ..
+        } = &self.definition;
+        let release = Release::parse(&sealed, id, public_keys)?;
+        if release.manifest.version != *self.version() {
+            return Err(Error::WrongVersion {
+                expected: self.version().clone(),
+                found: release.manifest.version,
+            });
+        }
+        Ok((release, sealed))
     }
 
     pub(crate) fn manifest(&self) -> &Manifest {
         self.contents.manifest()
     }
 
-    /// Whether this is the uninstaller left behind by an installation. It has no
-    /// files to install.
+    /// Whether there are no files to install, as in the installer that an
+    /// installation leaves behind.
     pub fn uninstall_only(&self) -> bool {
         self.manifest().uninstall_only
     }
@@ -222,7 +302,7 @@ impl Setup {
         let default = self.definition.default_install_dir.clone();
         default.unwrap_or_else(|| {
             let mut parent = self.locations.apps.clone();
-            if !cfg!(target_os = "macos") {
+            if !self.definition.is_app_bundle() {
                 parent.extend(&self.definition.publisher);
             }
             self.install_dir_in(&parent)
@@ -232,7 +312,7 @@ impl Setup {
     /// The app's own directory inside a location the user picked.
     pub fn install_dir_in(&self, parent: &Path) -> PathBuf {
         let name = &self.definition.name;
-        if cfg!(target_os = "macos") {
+        if self.definition.is_app_bundle() {
             parent.join(format!("{name}.app"))
         } else {
             parent.join(name)
@@ -327,12 +407,17 @@ impl Setup {
     /// Makes a plan, downloads what it needs and executes it.
     pub fn install(&self, options: &Options, observer: &mut dyn Observer) -> Result<Receipt> {
         let plan = self.plan(options)?;
-        let fetch = plan.fetch(observer)?;
-        if !fetch.is_empty() {
-            let fetcher = self.definition.fetcher.as_ref();
-            fetcher.ok_or(Error::NoFetcher)?.fetch(fetch, observer)?;
-        }
+        self.fetch_missing(&plan, observer)?;
         plan.execute(observer)
+    }
+
+    pub(crate) fn fetch_missing(&self, plan: &Plan<'_>, observer: &mut dyn Observer) -> Result<()> {
+        let fetch = plan.fetch(observer)?;
+        if fetch.is_empty() {
+            return Ok(());
+        }
+        let fetcher = self.definition.fetcher.as_ref();
+        fetcher.ok_or(Error::NoFetcher)?.fetch(fetch, observer)
     }
 
     /// Deletes the install directory and reverts all actions. If anything
@@ -359,24 +444,38 @@ impl Setup {
     }
 
     fn run_with(&self, args: &Args, observer: &mut dyn Observer) -> Result<()> {
+        let result = self.change(args, observer);
+        match &result {
+            // It never quit.
+            Err(Error::StillRunning(_)) => {}
+            // It may have quit to be updated, so bring it back.
+            Err(_) if args.relaunch => self.relaunch(),
+            Ok(()) if args.relaunch && !self.uninstalls(args) => return self.launch(),
+            _ => {}
+        }
+        result
+    }
+
+    fn change(&self, args: &Args, observer: &mut dyn Observer) -> Result<()> {
         args.wait()?;
         self.recover(observer)?;
-        if args.uninstall || self.uninstall_only() {
+        if self.uninstalls(args) {
             return self.uninstall(observer);
         }
-        let result = self.install(&args.options(), observer);
-        // The app may have quit to be updated, so bring it back even if that failed.
-        if args.relaunch && (result.is_ok() || self.detect()?.receipt().is_some()) {
-            let launched = self.launch();
-            result?;
-            return launched;
-        }
-        result.map(drop)
+        self.install(&args.options(), observer).map(drop)
+    }
+
+    /// Whether the command line asks for uninstalling, or this can do nothing
+    /// else.
+    pub fn uninstalls(&self, args: &Args) -> bool {
+        // Without `with_args` there is nothing to install, but the user must not
+        // lose the app because of that.
+        args.uninstall || self.uninstall_only() && !args.update
     }
 
     /// Whether [`launch`](Self::launch) knows what to start.
     pub fn can_launch(&self) -> bool {
-        cfg!(target_os = "macos") || self.definition.executable.is_some()
+        self.definition.is_app_bundle() || self.definition.executable.is_some()
     }
 
     /// Starts the installed app.
@@ -384,6 +483,28 @@ impl Setup {
         let receipt = self.receipt()?.ok_or(Error::NotInstalled)?;
         let dir = &receipt.install_dir;
         os::current::launch(&self.definition, dir).map_err(Error::io(dir))
+    }
+
+    /// Starts whatever is there after something went wrong, if possible.
+    fn relaunch(&self) {
+        // Not `receipt`, because there may be a journal.
+        if let Ok(Some(receipt)) = Receipt::load(&self.receipt_path()) {
+            let _ = os::current::launch(&self.definition, &receipt.install_dir);
+        }
+    }
+
+    /// The installer that the installed version left behind, which can uninstall
+    /// it with `--uninstall`. On macOS only some apps have one.
+    pub fn kept_installer(&self) -> Result<Option<PathBuf>> {
+        let Some(receipt) = self.receipt()? else {
+            return Ok(None);
+        };
+        let inside = receipt.install_dir.join(pack::MACOS_INSTALLER);
+        let paths = [
+            self.uninstaller_path(&receipt.run),
+            inside.join(pack::MACOS_INSTALLER_PROGRAM),
+        ];
+        Ok(paths.into_iter().find(|path| path.exists()))
     }
 
     /// The receipt, even if the install directory is gone. Its actions still
@@ -415,7 +536,7 @@ impl Setup {
     }
 
     pub(crate) fn uninstallers(&self) -> Vec<PathBuf> {
-        let entries = std::fs::read_dir(self.state_dir()).into_iter().flatten();
+        let entries = fs::read_dir(self.state_dir()).into_iter().flatten();
         let paths = entries.flatten().map(|entry| entry.path());
         let ours = |path: &PathBuf| {
             let name = path.file_name().and_then(|name| name.to_str());
@@ -425,11 +546,11 @@ impl Setup {
     }
 
     pub(crate) fn receipt_path(&self) -> PathBuf {
-        self.state_dir().join("receipt.json")
+        self.state_dir().join(RECEIPT)
     }
 
     pub(crate) fn journal_path(&self) -> PathBuf {
-        self.state_dir().join("journal.jsonl")
+        self.state_dir().join(JOURNAL)
     }
 
     /// The actions to apply, in order.

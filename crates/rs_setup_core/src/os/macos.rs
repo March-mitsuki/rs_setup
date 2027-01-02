@@ -147,7 +147,10 @@ pub(crate) fn wait_for_exit(pid: u32, timeout: Duration) -> io::Result<bool> {
     }
 }
 
-pub(crate) fn launch(_: &Definition, app: &Path) -> io::Result<()> {
+pub(crate) fn launch(definition: &Definition, app: &Path) -> io::Result<()> {
+    if !definition.is_app_bundle() {
+        return super::launch_executable(definition, app);
+    }
     let status = Command::new("/usr/bin/open").arg(app).status()?;
     if status.success() {
         Ok(())

@@ -1,6 +1,12 @@
+use std::fs;
+use std::io::ErrorKind;
 use std::path::PathBuf;
 
 use crate::{Error, Result};
+
+/// The names of the files in an app's directory in [`Locations::state`].
+pub(crate) const RECEIPT: &str = "receipt.json";
+pub(crate) const JOURNAL: &str = "journal.jsonl";
 
 /// Where the engine reads and writes. Tests point these at a temporary
 /// directory so that they never touch the real system.
@@ -38,6 +44,28 @@ impl Locations {
             places: None,
             notify: false,
         }
+    }
+
+    /// The id of everything that is installed, sorted. This includes apps whose
+    /// installation was interrupted and apps that were deleted by hand, so go
+    /// through [`Setup::for_installed`](crate::Setup::for_installed) to find out
+    /// more.
+    pub fn app_ids(&self) -> Result<Vec<String>> {
+        let entries = match fs::read_dir(&self.state) {
+            Ok(entries) => entries,
+            Err(e) if e.kind() == ErrorKind::NotFound => return Ok(Vec::new()),
+            Err(e) => return Err(Error::io(&self.state)(e)),
+        };
+        let mut ids = Vec::new();
+        for entry in entries {
+            let entry = entry.map_err(Error::io(&self.state))?;
+            let has = |name| entry.path().join(name).exists();
+            if has(RECEIPT) || has(JOURNAL) {
+                ids.extend(entry.file_name().into_string().ok());
+            }
+        }
+        ids.sort();
+        Ok(ids)
     }
 
     pub fn current_user() -> Result<Self> {

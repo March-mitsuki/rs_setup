@@ -22,6 +22,7 @@ mod windows;
 use std::path::{Path, PathBuf};
 use std::{fs, io};
 
+use rs_setup_core::Manifest;
 use semver::Version;
 use walkdir::WalkDir;
 
@@ -64,7 +65,8 @@ pub enum Artifact {
     /// A copy of the app, before it is packed. On Windows this is a directory
     /// and the function picks the files, on macOS it is the `.app`.
     App,
-    /// Windows only: the uninstaller, before it is packed.
+    /// The installer that stays on the user's computer, before it is packed. On
+    /// macOS it is inside the app and comes before that, if there is one.
     Uninstaller,
     /// The `setup.exe`, or the `.app` in the macOS `.dmg`.
     Installer,
@@ -107,6 +109,18 @@ pub enum Error {
 }
 
 pub type Result<T, E = Error> = std::result::Result<T, E>;
+
+/// What the installer carries that stays on the user's computer.
+fn no_files(bundle: &Bundle) -> Manifest {
+    Manifest {
+        app_id: bundle.app_id.clone(),
+        version: bundle.version.clone(),
+        components: Vec::new(),
+        entries: Vec::new(),
+        uninstaller: None,
+        uninstall_only: true,
+    }
+}
 
 fn io_error(path: impl Into<PathBuf>) -> impl FnOnce(io::Error) -> Error {
     let path = path.into();

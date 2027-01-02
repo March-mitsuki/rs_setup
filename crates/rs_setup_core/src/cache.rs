@@ -33,9 +33,10 @@ impl Cache {
     }
 
     /// Everything that is deleted after installing.
-    pub(crate) fn contents(&self) -> [PathBuf; 3] {
+    pub(crate) fn contents(&self) -> [PathBuf; 5] {
         let [chunks, runtimes] = ["chunks", "runtimes"].map(|name| self.dir.join(name));
-        [chunks, runtimes, self.installed_path()]
+        let [installed, release] = [self.installed_path(), self.release_path()];
+        [chunks, runtimes, installed, release, self.installer_dir()]
     }
 
     /// Only looks at the size, which is wrong if writing it was interrupted.
@@ -91,6 +92,30 @@ impl Cache {
     /// cannot be read.
     pub(crate) fn installed(&self) -> Option<Installed> {
         serde_json::from_slice(&fs::read(self.installed_path()).ok()?).ok()
+    }
+
+    /// Keeps a `.manifest` for the installer that is going to install it.
+    pub(crate) fn save_release(&self, sealed: &[u8]) -> Result<()> {
+        let path = self.release_path();
+        fs::write(&path, sealed).map_err(Error::io(path))
+    }
+
+    /// What [`save_release`](Self::save_release) was given.
+    pub(crate) fn release(&self) -> Result<Vec<u8>> {
+        let path = self.release_path();
+        fs::read(&path).map_err(|e| match e.kind() {
+            ErrorKind::NotFound => Error::NotFetched,
+            _ => Error::io(path)(e),
+        })
+    }
+
+    /// Where the installer of an update goes.
+    pub(crate) fn installer_dir(&self) -> PathBuf {
+        self.dir.join("installer")
+    }
+
+    fn release_path(&self) -> PathBuf {
+        self.dir.join("release.manifest")
     }
 
     /// Where the installer of a runtime goes.

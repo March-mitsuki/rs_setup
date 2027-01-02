@@ -8,13 +8,14 @@ rs_setup 是一个事务式安装引擎，加一个可选的外壳（shell）。
 
 | crate | 职责 |
 |---|---|
-| `rs_setup` | 门面。默认只导出 core，`shell` 和 `fetch` feature 把外壳和下载导出为 `rs_setup::shell` 和 `rs_setup::fetch` |
+| `rs_setup` | 门面。默认只导出 core，`shell`、`fetch` 和 `archive` feature 把外壳、下载和解压导出为 `rs_setup::shell`、`rs_setup::fetch` 和 `rs_setup::archive` |
 | `rs_setup_core` | 引擎、payload 格式和平台实现。不依赖 UI 和 async |
 | `rs_setup_shell` | 默认外壳，使用 eframe 和 egui_component |
 | `rs_setup_bundle` | 打包端：收集、压缩、组装、调用签名。只在开发机或 CI 上运行 |
 | `rs_setup_fetch` | 并行下载、续传和重试。阻塞式，HTTP 客户端可以替换 |
+| `rs_setup_archive` | 解压别人发布的压缩包，目前只支持 `.tar.gz` |
 
-外壳单独成 crate，因为 egui 经常有破坏性升级，不该连累只用 core 的用户。下载也单独成 crate，因为 core 不联网。
+外壳单独成 crate，因为 egui 经常有破坏性升级，不该连累只用 core 的用户。下载也单独成 crate，因为 core 不联网。解压单独成 crate，因为大多数应用用不到。
 
 ## 一次安装
 
@@ -88,7 +89,7 @@ Receipt、Journal 和卸载程序不在安装目录里，而在 `Locations::stat
 
 ## 在线安装和增量更新
 
-> 这一节是 0.2 的设计。自更新和管理多份安装还没有实现，其余已经能用。进度见 [ROADMAP.zh.md](ROADMAP.zh.md)。
+> 这一节属于 0.2，还没有发布。进度见 [ROADMAP.zh.md](ROADMAP.zh.md)。
 
 ```text
 取得签名清单 → detect → plan → fetch → execute → Receipt
@@ -154,7 +155,18 @@ Receipt、Journal 和卸载程序不在安装目录里，而在 `Locations::stat
 
 ### 自更新
 
-更新由**新版的安装器**执行，因为新版的 `Action` 只有它有。应用先 fetch 新版，其中包括新版的安装器，然后启动安装器并退出，由它等待、替换和重新启动。Windows 上留下的卸载程序就是这个安装器。macOS 上现在没有留下，要补上。
+更新由**新版的安装器**执行，因为新版的 `Action` 只有它有。应用先 fetch 新版，其中包括新版的安装器，然后启动安装器并退出，由它等待、替换和重新启动：
+
+```rust
+let setup = Setup::from_release(definition, &manifest, locations)?;
+let update = setup.fetch_update(observer)?; // 应用照常运行
+update.command().spawn()?; // 然后退出
+```
+
+- 安装器这边要调用 `Setup::with_args`，它读取应用下载好的清单，重新验证签名，并要求版本与安装器自己的相同。
+- 任何一步失败，都会重新启动旧版。用户看不到安装器，所以应用最好用 `--log` 记下原因。
+- Windows 上，这个安装器就是留下的卸载程序。更新时从缓存里运行一份，它删不掉自己，所以留到下次安装或卸载时清理。
+- macOS 上，打包时可以把安装器放进应用的 `Contents/Helpers/Installer.app`，更新时复制出来再运行，应用也可以用它卸载自己。这会改动 `.app`，所以只适合自己签名的应用；别人签好名的应用继续用 `.dmg`。
 
 何时检查更新、灰度发布和更新渠道由应用决定。
 
@@ -169,10 +181,12 @@ Receipt、Journal 和卸载程序不在安装目录里，而在 `Locations::stat
 
 一个程序可以管理很多份内容，例如一个语言的多个版本。每一份都有自己的 id、Receipt 和安装目录，可以单独升级、回滚和卸载。
 
-- 在 macOS 上，这样的安装目录可以是普通目录，不必是 `.app`。
-- 内容可以来自别人发布的 `.tar.gz` 或 `.zip`。压缩包整个下载，不分块。校验、解压之后再生成清单，然后照常执行。
+- 在 macOS 上，这样的安装目录可以是普通目录，不必是 `.app`，要在 `Definition` 里说明。
+- `Locations::app_ids` 列出装了哪些，`Setup::for_installed` 在没有安装文件时也能查看、恢复和卸载它们。
+- 内容可以来自别人发布的 `.tar.gz`。压缩包整个下载，不分块。校验、解压之后用 `Manifest::scan` 生成清单，然后照常执行。程序可以在生成清单之前修改解压出来的文件。
+- 解压时拒绝指向目录之外的路径和链接，也拒绝设备文件。
 - 这种压缩包是否可信，取决于它的哈希来自哪里，签名清单管不到它。
-- 下载功能也可以单独使用，只需要网址、大小和哈希。
+- 下载功能也可以单独使用，只需要网址、大小和哈希。不知道大小时可以先问服务器。
 
 ## 打包
 
@@ -180,11 +194,11 @@ Receipt、Journal 和卸载程序不在安装目录里，而在 `Locations::stat
 |---|---|---|
 | 产物 | 单个 `setup.exe` | `.dmg`，内含安装器 `.app` |
 | payload | 附在 exe 末尾 | `Contents/Resources` |
-| 签名顺序 | 先签卸载程序并放进 payload，附加 payload 后再签整体 | 先签名并公证内层 app，再打包、签名并公证外层 |
+| 签名顺序 | 先签卸载程序并放进 payload，附加 payload 后再签整体 | 先签名并公证内层 app（内带的安装器在它之前签名），再打包、签名并公证外层 |
 
 - Windows 的卸载程序放在安装目录之外，和 Receipt 在一起。它就是同一个安装器，只是 payload 里没有文件。正在运行的程序删不掉自己，但可以移动自己，所以卸载时它把自己移到临时目录，那一份会留下。
 - Windows 的安装器应该嵌入 manifest，声明 `asInvoker` 和 Common-Controls 6，写法见 [demo 的 build.rs](examples/demo/build.rs)。文件名含 `setup` 的程序没有它可能会要求提权。
-- macOS 没有卸载入口。用户把 `.app` 拖进废纸篓，或者用 `--uninstall` 运行安装器。
+- macOS 没有卸载入口。用户把 `.app` 拖进废纸篓，或者用 `--uninstall` 运行安装器。应用内带安装器时，也可以由应用自己提供入口。
 - macOS 可能会询问用户是否允许安装器修改其他应用（App Management）。
 - 签名由项目自己的函数完成，bundle 只负责在正确的时机调用它。
 - payload 流式读取，不用 `include_bytes!`。
@@ -201,7 +215,7 @@ Receipt、Journal 和卸载程序不在安装目录里，而在 `Locations::stat
 
 **暂不做：** 全机安装、移动已有安装、多卷包、独立 CLI、Linux。
 
-在 0.1 里，检查和下载更新由应用负责。应用下载新安装器后运行：
+应用也可以自己下载完整的新安装器，然后运行：
 
 ```text
 setup.exe --silent --wait-pid <pid> --relaunch
@@ -255,4 +269,4 @@ cargo test -p demo --test packaged -- --ignored
 - 虚拟机、远程桌面和旧显卡上能否打开窗口。打不开时要退到原生对话框。
 - macOS 上原生对话框的内容和外观。
 - macOS 上用正式证书签名并公证。目前只测过 ad-hoc 签名。
-- macOS 上安装器离开 `.app` 单独运行时，窗口、签名和公证是否正常。自更新要用到。
+- macOS 上内带的安装器复制出来单独运行时，用正式证书签名是否正常。
